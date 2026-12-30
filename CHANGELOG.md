@@ -3,7 +3,7 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.0] - 2026-12-29
 
 The first release: the algorithms and storages of `belisoful/prado-bayesian` 0.2 as a library
 that needs no framework.
