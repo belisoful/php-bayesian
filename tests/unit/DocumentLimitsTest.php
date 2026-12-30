@@ -7,6 +7,8 @@ use Belisoful\Bayesian\Exception\InvalidValueException;
 use Belisoful\Bayesian\Recommender;
 use Belisoful\Bayesian\Tagger;
 use Belisoful\Bayesian\Tokenizer\NGramTokenizer;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -112,7 +114,10 @@ class DocumentLimitsTest extends TestCase
 			self::assertSame('bayesian_tokenizer_width_invalid', $e->getErrorCode());
 		}
 		$tokenizer->setN(NGramTokenizer::MAX_N);
-		$this->assertTooLarge(fn () => $tokenizer->tokenize(str_repeat('ab', 1 << 19)), 'n-gram characters');
+		$this->assertTooLarge(fn () => $tokenizer->tokenize(str_repeat('ab', 1 << 19)), 'n-gram bytes');
+		// Bytes, not characters: these take four each.
+		$tokenizer->setN(127);
+		$this->assertTooLarge(fn () => $tokenizer->tokenize(str_repeat('😀', 1 << 18)), 'n-gram bytes');
 	}
 
 	public function testUnknownWordsThatCollideAreNotCountedForEveryCandidate(): void
@@ -132,5 +137,51 @@ class DocumentLimitsTest extends TestCase
 		self::assertIsArray($end);
 		$seconds = $end['ru_utime.tv_sec'] - $start['ru_utime.tv_sec'] + ($end['ru_utime.tv_usec'] - $start['ru_utime.tv_usec']) / 1e6;
 		self::assertLessThan(3.0, $seconds, 'counting them for each of the candidates took ten');
+	}
+
+	public function testTheTokenLimitIsExactAcrossALongDocument(): void
+	{
+		// Every token twice, far apart, so that both copies are counted in different batches.
+		$tokens = array_map(static fn (int $i): string => 'w' . $i, range(1, 40000));
+		$tokens = array_merge($tokens, $tokens);
+		$classifier = $this->classifier();
+		$classifier->setMaxDocumentTokens(40000);
+		self::assertSame($tokens, $classifier->tokenize($tokens));
+		$classifier->setMaxDocumentTokens(39999);
+		$this->assertTooLarge(fn () => $classifier->tokenize($tokens), 'or more distinct tokens');
+	}
+
+	/** @return array<string, array{0: string, 1: bool, 2: int}> A text, whether it is accepted, and the most megabytes it may take. */
+	public static function largeDocuments(): array
+	{
+		mt_srand(1);
+		$random = '';
+		while (strlen($random) < NaiveBayesClassifier::DEFAULT_MAX_DOCUMENT_BYTES) {
+			$random .= base_convert((string) mt_rand(60466176, 2147483647), 10, 36);
+		}
+		return [
+			'repeated n-grams' => [str_repeat('the quick brown fox jumps over the lazy dog and runs away. ', 20000), true, 48],
+			'distinct n-grams' => [$random, false, 90],
+		];
+	}
+
+	// In a process of its own: the memory of the tests before it, and of coverage, is not the library's.
+	#[DataProvider('largeDocuments')]
+	#[RunInSeparateProcess]
+	public function testNGramsOfADocumentAtTheByteLimitFitTheDefaultMemory(string $text, bool $accepted, int $megabytes): void
+	{
+		$text = substr($text, 0, NaiveBayesClassifier::DEFAULT_MAX_DOCUMENT_BYTES - 1) . 'z';
+		$tokenizer = new NGramTokenizer();
+		$tokenizer->setN(5);
+		$classifier = $this->classifier();
+		$classifier->setTokenizer($tokenizer);
+		$before = memory_get_usage();
+		memory_reset_peak_usage();
+		if ($accepted) {
+			$classifier->score($text);
+		} else {
+			$this->assertTooLarge(fn () => $classifier->score($text), 'distinct tokens');
+		}
+		self::assertLessThan($megabytes * 1048576, memory_get_peak_usage() - $before);
 	}
 }

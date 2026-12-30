@@ -86,12 +86,13 @@ bound that, for training, untraining, scoring, tagging and recommending alike:
 
 | Property | Default | Bounds |
 | --- | --- | --- |
-| `MaxDocumentBytes` | 1,048,576 (1 MiB) | Memory. The words of a text this long take a few megabytes, its character n-grams about 210 MB. |
+| `MaxDocumentBytes` | 1,048,576 (1 MiB) | Memory. The words of a text this long take a few megabytes, its character n-grams 55 MB when they repeat, as in prose, and up to about 115 MB in random text. |
 | `MaxDocumentTokens` | 10,000 distinct | Time. PHP's arrays slow down with the square of the number of keys when the keys are chosen to collide, as a list of numbers can be. Training a document at the limit takes about a second of CPU. |
 
-**With `NGramTokenizer` and a `memory_limit` of 128 MB, lower the first limit**: running out of memory is
-an error no code can catch. `setMaxDocumentBytes(262144)`, 256 KiB, keeps n-grams of the usual widths
-under 80 MB.
+That fits PHP's usual `memory_limit` of 128 MB, but an application that needs much of it for itself
+should lower the first limit when it uses `NGramTokenizer`: running out of memory is an error no code
+can catch. Lifting the second lets a long text with few repeated n-grams take several times as much
+when it is trained.
 
 A document over a limit throws `bayesian_document_too_large` and changes nothing. Cut the text, or
 count it as whatever a message that long is to you. Set a limit to `0` to lift it for a corpus

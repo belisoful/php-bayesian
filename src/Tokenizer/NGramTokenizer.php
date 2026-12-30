@@ -35,8 +35,11 @@ class NGramTokenizer implements TokenizerInterface
 	/** The widest n-gram.  A saved model names its width, so an unbounded one could ask for any amount of memory. */
 	public const MAX_N = 255;
 
-	/** @var int The most characters one text may turn into, over all its n-grams. */
+	/** @var int The most bytes one text may turn into, over all its n-grams. */
 	private const MAX_OUTPUT = 1 << 25;
+
+	/** @var int The number of recent character n-grams kept to share the strings of repeated ones. */
+	private const RECENT_SLOTS = 16384;
 
 	/** @var int The n-gram width (>= 1). */
 	private int $n = 3;
@@ -96,36 +99,62 @@ class NGramTokenizer implements TokenizerInterface
 		if ($text === '') {
 			return [];
 		}
-		$units = $this->splitCharacters($text);
 		$n = $this->n;
 		if ($n <= 1) {
-			return $units;
+			return $this->splitCharacters($text);
 		}
-		$count = count($units);
+		$count = mb_strlen($text, 'UTF-8');
 		if ($count < $n) {
 			if ($this->pad) {
 				return [$this->mbPad($text, $n, STR_PAD_RIGHT)];
 			}
 			return [];
 		}
-		self::assertOutput(($count + $n) * $n);
+		self::assertOutput((strlen($text) + $n) * $n);
 		$tokens = [];
 		if ($this->pad) {
+			$head = mb_substr($text, 0, $n - 1, 'UTF-8');
 			for ($i = 1; $i < $n; $i++) {
-				$tokens[] = $this->mbPad(implode('', array_slice($units, 0, $i)), $n, STR_PAD_RIGHT);
+				$tokens[] = $this->mbPad(mb_substr($head, 0, $i, 'UTF-8'), $n, STR_PAD_RIGHT);
 			}
 		}
-		for ($i = 0; $i <= $count - $n; $i++) {
-			// Not array_slice(), which walks to its offset.
-			$token = '';
-			for ($j = $i; $j < $i + $n; $j++) {
-				$token .= $units[$j];
+		// The window slides over the bytes of the text, without an array of its characters.
+		// $recent holds one n-gram per slot, so that most repeats share a string.  A slot is
+		// overwritten and never searched, so no text can make the lookup slow.
+		$recent = array_fill(0, self::RECENT_SLOTS, '');
+		$length = strlen($text);
+		$ascii = $length === $count;
+		$start = 0;
+		$end = strlen(mb_substr($text, 0, $n, 'UTF-8'));
+		while (true) {
+			$token = substr($text, $start, $end - $start);
+			$slot = crc32($token) % self::RECENT_SLOTS;
+			if ($recent[$slot] === $token) {
+				$token = $recent[$slot];
+			} else {
+				$recent[$slot] = $token;
 			}
 			$tokens[] = $token;
+			if ($end >= $length) {
+				break;
+			}
+			if ($ascii) {
+				$start++;
+				$end++;
+				continue;
+			}
+			// Step both ends past the continuation bytes (10xxxxxx) of one UTF-8 character.
+			do {
+				$start++;
+			} while ((ord($text[$start]) & 0xC0) === 0x80);
+			do {
+				$end++;
+			} while ($end < $length && (ord($text[$end]) & 0xC0) === 0x80);
 		}
 		if ($this->pad) {
-			for ($i = $count - $n + 1; $i < $count; $i++) {
-				$tokens[] = $this->mbPad(implode('', array_slice($units, $i)), $n, STR_PAD_LEFT);
+			$tail = mb_substr($text, 1 - $n, null, 'UTF-8');
+			for ($i = $n - 1; $i > 0; $i--) {
+				$tokens[] = $this->mbPad(mb_substr($tail, -$i, null, 'UTF-8'), $n, STR_PAD_LEFT);
 			}
 		}
 		return $tokens;
@@ -171,13 +200,13 @@ class NGramTokenizer implements TokenizerInterface
 
 	/**
 	 * Refuses a text whose n-grams would exhaust the memory, which no caller could catch.
-	 * @param int $characters The characters the n-grams hold together, at most.
+	 * @param int $bytes The bytes the n-grams hold together, at most.
 	 * @throws InvalidValueException When there are too many.
 	 */
-	private static function assertOutput(int $characters): void
+	private static function assertOutput(int $bytes): void
 	{
-		if ($characters > self::MAX_OUTPUT) {
-			throw new InvalidValueException('bayesian_document_too_large', (string) $characters, 'n-gram characters', (string) self::MAX_OUTPUT);
+		if ($bytes > self::MAX_OUTPUT) {
+			throw new InvalidValueException('bayesian_document_too_large', (string) $bytes, 'n-gram bytes', (string) self::MAX_OUTPUT);
 		}
 	}
 

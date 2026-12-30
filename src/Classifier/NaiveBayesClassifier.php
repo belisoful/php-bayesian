@@ -77,7 +77,7 @@ class NaiveBayesClassifier implements ClassifierInterface
 	 */
 	public const FORMAT_VERSION = 2;
 
-	/** The default of {@see setMaxDocumentBytes() MaxDocumentBytes}: 1 MiB, whose n-grams take about 210 MB of memory. */
+	/** The default of {@see setMaxDocumentBytes() MaxDocumentBytes}: 1 MiB. */
 	public const DEFAULT_MAX_DOCUMENT_BYTES = 1 << 20;
 
 	/** The default of {@see setMaxDocumentTokens() MaxDocumentTokens}. */
@@ -243,19 +243,27 @@ class NaiveBayesClassifier implements ClassifierInterface
 		}
 		if ($this->maxDocumentTokens > 0 && count($tokens) > $this->maxDocumentTokens) {
 			// Counted by sorting, not with array keys: a text can be written so that all its
-			// words share a hash, and the count would then take the time the limit is to save.
-			$sorted = $tokens;
-			sort($sorted, SORT_STRING);
-			$distinct = 0;
-			$previous = null;
-			foreach ($sorted as $token) {
-				if ($token !== $previous) {
-					$distinct++;
-					$previous = $token;
+			// words share a hash, and counting would then take the time the limit is to save.
+			// Sorted in batches, to need no second copy of a long list and to stop at the
+			// limit; a batch is at least as long as the result so far, which keeps the
+			// repeated sorting in proportion to the document.
+			$distinct = [];
+			$total = count($tokens);
+			for ($offset = 0; $offset < $total; $offset += $size) {
+				$size = max(16384, count($distinct));
+				$sorted = array_merge($distinct, array_slice($tokens, $offset, $size));
+				sort($sorted, SORT_STRING);
+				$distinct = [];
+				$previous = null;
+				foreach ($sorted as $token) {
+					if ($token !== $previous) {
+						$distinct[] = $token;
+						$previous = $token;
+					}
 				}
-			}
-			if ($distinct > $this->maxDocumentTokens) {
-				throw new InvalidValueException('bayesian_document_too_large', (string) $distinct, 'distinct tokens', (string) $this->maxDocumentTokens);
+				if (count($distinct) > $this->maxDocumentTokens) {
+					throw new InvalidValueException('bayesian_document_too_large', (string) count($distinct), 'or more distinct tokens', (string) $this->maxDocumentTokens);
+				}
 			}
 		}
 		return $tokens;
@@ -1061,8 +1069,8 @@ class NaiveBayesClassifier implements ClassifierInterface
 
 	/**
 	 * Sets the most bytes of text one document may have, for training and scoring alike.  A
-	 * longer one is refused with `bayesian_document_too_large`: tokenizing text takes up to
-	 * thirty times its size in memory, and running out ends the process.  The limit belongs to
+	 * longer one is refused with `bayesian_document_too_large`: the n-grams of a text can take
+	 * a hundred times its size in memory, and running out ends the process.  The limit belongs to
 	 * this object and is not saved with the model.
 	 * @param int $value The limit; values below 1 mean no limit.
 	 */

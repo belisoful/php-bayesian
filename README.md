@@ -80,8 +80,7 @@ last save wins. [Storage](docs/storage.md) compares them.
 The author of a document chooses its size and its words, so both have limits: 1 MiB of text
 (`setMaxDocumentBytes()`) and 10,000 different words (`setMaxDocumentTokens()`). A larger one throws
 `bayesian_document_too_large`; `0` lifts a limit. [Limits](docs/concepts.md#limits-on-a-document)
-says what they protect, and when
-to lower the first: character n-grams of 1 MiB need more than PHP's usual 128 MB of memory.
+says what they protect.
 
 ## Tags
 

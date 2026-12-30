@@ -231,4 +231,57 @@ class NGramTokenizerTest extends TestCase
 		self::assertSame($inner, $tokenizer->getWordTokenizer());
 		self::assertSame(['free offer'], $tokenizer->tokenize('a free offer to me'));
 	}
+
+	/** @return string[] The n-grams by their definition, one character at a time. */
+	private function plainNGrams(string $text, int $n, bool $pad): array
+	{
+		$units = $text === '' ? [] : mb_str_split($text, 1, 'UTF-8');
+		$count = count($units);
+		if ($n === 1 || $count === 0) {
+			return $units;
+		}
+		if ($count < $n) {
+			return $pad ? [$text . str_repeat(' ', $n - $count)] : [];
+		}
+		$out = [];
+		for ($i = $pad ? 1 : $n; $i < $n; $i++) {
+			$out[] = implode('', array_slice($units, 0, $i)) . str_repeat(' ', $n - $i);
+		}
+		for ($i = 0; $i <= $count - $n; $i++) {
+			$out[] = implode('', array_slice($units, $i, $n));
+		}
+		for ($i = $n - 1; $pad && $i > 0; $i--) {
+			$out[] = str_repeat(' ', $n - $i) . implode('', array_slice($units, -$i));
+		}
+		return $out;
+	}
+
+	public function testCharacterNGramsEqualThePlainConstruction()
+	{
+		mt_srand(7);
+		$characters = ['a', 'b', '0', ' ', "\0", 'é', '日', '😀', "\u{301}", "\u{FFFD}"];
+		$encoding = mb_internal_encoding();
+		try {
+			foreach (['UTF-8', 'ISO-8859-1'] as $internal) {
+				mb_internal_encoding($internal);
+				foreach ([3, count($characters)] as $alphabet) {
+					for ($i = 0; $i < 1000; $i++) {
+						$text = '';
+						for ($j = mt_rand(0, 14); $j > 0; $j--) {
+							$text .= $characters[mt_rand(0, $alphabet - 1)];
+						}
+						$text = trim((string) preg_replace('/\s+/u', ' ', $text));
+						$n = mt_rand(1, 6);
+						$pad = (bool) mt_rand(0, 1);
+						$tokenizer = new NGramTokenizer();
+						$tokenizer->setN($n);
+						$tokenizer->setPad($pad);
+						self::assertSame($this->plainNGrams($text, $n, $pad), $tokenizer->tokenize($text), $internal . json_encode([$text, $n, $pad]));
+					}
+				}
+			}
+		} finally {
+			mb_internal_encoding($encoding);
+		}
+	}
 }
