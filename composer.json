@@ -1,0 +1,83 @@
+{
+	"name": "belisoful/php-bayesian",
+	"type": "library",
+	"description": "Bayesian text classification for PHP with no runtime dependencies: multinomial, Bernoulli and complement Naive Bayes, spam filtering, tagging, recommendation, probability calibration, evaluation metrics, and trained models stored in files, SQLite, MySQL, PostgreSQL or Redis.",
+	"keywords": [
+		"bayesian",
+		"bayes",
+		"naive-bayes",
+		"classifier",
+		"classification",
+		"spam-filter",
+		"spam",
+		"tagging",
+		"recommender",
+		"tf-idf",
+		"machine-learning",
+		"text"
+	],
+	"homepage": "https://github.com/belisoful/php-bayesian",
+	"license": "BSD-3-Clause",
+	"authors": [
+		{
+			"name": "Brad Anderson",
+			"email": "belisoful@icloud.com",
+			"role": "Developer",
+			"homepage": "https://github.com/belisoful"
+		}
+	],
+	"support": {
+		"issues": "https://github.com/belisoful/php-bayesian/issues",
+		"source": "https://github.com/belisoful/php-bayesian"
+	},
+	"require": {
+		"php": "^8.2",
+		"ext-mbstring": "*"
+	},
+	"suggest": {
+		"ext-pdo": "Models in SQLite, MySQL or PostgreSQL (Storage\\SqlStorage), with the driver of the database.",
+		"ext-redis": "Models in Redis (Storage\\RedisStorage)."
+	},
+	"require-dev": {
+		"friendsofphp/php-cs-fixer": "3.95.27",
+		"phpstan/phpstan": "2.3.3",
+		"phpunit/phpunit": "^10.5"
+	},
+	"autoload": {
+		"psr-4": {
+			"Belisoful\\Bayesian\\": "src"
+		}
+	},
+	"autoload-dev": {
+		"psr-4": {
+			"Belisoful\\Bayesian\\Test\\Support\\": "tests/Support",
+			"Belisoful\\Bayesian\\Test\\Unit\\": "tests/unit"
+		}
+	},
+	"config": {
+		"sort-packages": true,
+		"platform": {
+			"php": "8.2"
+		}
+	},
+	"scripts": {
+		"lint": "find src tests examples -name '*.php' -print0 | xargs -0 -n1 php -d display_errors=stderr -l > /dev/null",
+		"fix": "vendor/bin/php-cs-fixer fix --using-cache=no",
+		"cs": "vendor/bin/php-cs-fixer fix --dry-run --using-cache=no --diff",
+		"stan": "vendor/bin/phpstan analyse --memory-limit=512M",
+		"unittest": "vendor/bin/phpunit --testsuite unit",
+		"benchmark": "php tests/benchmark/benchmark-storage.php",
+		"coverage": "vendor/bin/phpunit --testsuite unit --coverage-text --coverage-clover=build/logs/clover.xml",
+		"fulltest": [
+			"@lint",
+			"@cs",
+			"@stan",
+			"@unittest"
+		]
+	},
+	"extra": {
+		"branch-alias": {
+			"dev-main": "0.1.x-dev"
+		}
+	}
+}

@@ -1,0 +1,4834 @@
+{
+    "training": [
+        [
+            "spam",
+            "Buy cheap pills now! Cheap, cheap offers at http://pills.example"
+        ],
+        [
+            "spam",
+            "You have WON a prize. Claim your free money now 100 200"
+        ],
+        [
+            "spam",
+            "Free money, free prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken"
+        ],
+        [
+            "ham",
+            "Lunch at noon tomorrow? The café near the office is good"
+        ],
+        [
+            "ham",
+            "The meeting notes are attached; see you tomorrow"
+        ],
+        [
+            "ham",
+            "Can you review the release notes before the meeting"
+        ],
+        [
+            "ham",
+            "Übergabe im Büro: das Protokoll ist 完成 im Anhang"
+        ],
+        [
+            "2024",
+            "Quarterly report for the office: 100 pages, money spent and money saved"
+        ],
+        [
+            "2024",
+            "Annual report draft, see the attached notes"
+        ]
+    ],
+    "models": {
+        "naive-bayes.word": {
+            "kind": "naive-bayes",
+            "tokenizer": "word",
+            "alpha": 1.0,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9982115986704221
+                        ],
+                        [
+                            "ham",
+                            9.368433881084608e-5
+                        ],
+                        [
+                            "2024",
+                            0.0016947169907672102
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.00011814243627729758
+                        ],
+                        [
+                            "ham",
+                            0.9809192504337734
+                        ],
+                        [
+                            "2024",
+                            0.018962607129949342
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.00023096797842795007
+                        ],
+                        [
+                            "ham",
+                            0.003458275381335183
+                        ],
+                        [
+                            "2024",
+                            0.9963107566402368
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.008043340200724025
+                        ],
+                        [
+                            "ham",
+                            0.979853779814191
+                        ],
+                        [
+                            "2024",
+                            0.012102879985084969
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9736315471700157
+                        ],
+                        [
+                            "ham",
+                            0.010787068358763105
+                        ],
+                        [
+                            "2024",
+                            0.015581384471221375
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.4848986523553529
+                        ],
+                        [
+                            "ham",
+                            0.10856827007430432
+                        ],
+                        [
+                            "2024",
+                            0.4065330775703427
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                }
+            ]
+        },
+        "naive-bayes.word-configured": {
+            "kind": "naive-bayes",
+            "tokenizer": "word-configured",
+            "alpha": 0.35,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.984580636710924
+                        ],
+                        [
+                            "ham",
+                            0.001943771147772751
+                        ],
+                        [
+                            "2024",
+                            0.013475592141303344
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.007865267435466686
+                        ],
+                        [
+                            "ham",
+                            0.9540957133122626
+                        ],
+                        [
+                            "2024",
+                            0.038039019252270795
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.006398649809367462
+                        ],
+                        [
+                            "ham",
+                            0.004326840791858371
+                        ],
+                        [
+                            "2024",
+                            0.9892745093987741
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.04841627890660456
+                        ],
+                        [
+                            "ham",
+                            0.9024030575751469
+                        ],
+                        [
+                            "2024",
+                            0.049180663518248534
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9194584610766087
+                        ],
+                        [
+                            "ham",
+                            0.044477899918123336
+                        ],
+                        [
+                            "2024",
+                            0.036063639005267926
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                }
+            ],
+            "sql": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.984580636710924
+                        ],
+                        [
+                            "ham",
+                            0.001943771147772751
+                        ],
+                        [
+                            "2024",
+                            0.013475592141303344
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.007865267435466686
+                        ],
+                        [
+                            "ham",
+                            0.9540957133122626
+                        ],
+                        [
+                            "2024",
+                            0.038039019252270795
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.006398649809367462
+                        ],
+                        [
+                            "ham",
+                            0.004326840791858371
+                        ],
+                        [
+                            "2024",
+                            0.9892745093987741
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.04841627890660456
+                        ],
+                        [
+                            "ham",
+                            0.9024030575751469
+                        ],
+                        [
+                            "2024",
+                            0.049180663518248534
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9194584610766087
+                        ],
+                        [
+                            "ham",
+                            0.044477899918123336
+                        ],
+                        [
+                            "2024",
+                            0.036063639005267926
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                }
+            ]
+        },
+        "naive-bayes.ngram-characters": {
+            "kind": "naive-bayes",
+            "tokenizer": "ngram-characters",
+            "alpha": 1.0,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.999912023723408
+                        ],
+                        [
+                            "ham",
+                            4.6163732556593743e-10
+                        ],
+                        [
+                            "2024",
+                            8.797581495467007e-5
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            6.544053404450755e-34
+                        ],
+                        [
+                            "ham",
+                            0.9999999999989666
+                        ],
+                        [
+                            "2024",
+                            1.0333413735736107e-12
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            5.276469317875136e-35
+                        ],
+                        [
+                            "ham",
+                            8.401128825140718e-17
+                        ],
+                        [
+                            "2024",
+                            1.0
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            5.936728516387276e-12
+                        ],
+                        [
+                            "ham",
+                            0.9999987309536003
+                        ],
+                        [
+                            "2024",
+                            1.2690404629572066e-6
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            1.0
+                        ],
+                        [
+                            "ham",
+                            5.6708565112735064e-139
+                        ],
+                        [
+                            "2024",
+                            1.563906368524479e-132
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            2.6476639372367213e-7
+                        ],
+                        [
+                            "ham",
+                            0.9949086861624751
+                        ],
+                        [
+                            "2024",
+                            0.005091049071131213
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.5491154712477475
+                        ],
+                        [
+                            "ham",
+                            0.04503257483576972
+                        ],
+                        [
+                            "2024",
+                            0.4058519539164828
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                }
+            ]
+        },
+        "naive-bayes.ngram-words": {
+            "kind": "naive-bayes",
+            "tokenizer": "ngram-words",
+            "alpha": 1.0,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.0336818640215472
+                        ],
+                        [
+                            "ham",
+                            0.8167741174777855
+                        ],
+                        [
+                            "2024",
+                            0.14954401850066731
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.7657474698947158
+                        ],
+                        [
+                            "ham",
+                            0.132107937838148
+                        ],
+                        [
+                            "2024",
+                            0.10214459226713615
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                }
+            ]
+        },
+        "naive-bayes.regex": {
+            "kind": "naive-bayes",
+            "tokenizer": "regex",
+            "alpha": 1.0,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9983238731157792
+                        ],
+                        [
+                            "ham",
+                            7.738410334936953e-5
+                        ],
+                        [
+                            "2024",
+                            0.0015987427808715651
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.00019254276545291628
+                        ],
+                        [
+                            "ham",
+                            0.9732493437909577
+                        ],
+                        [
+                            "2024",
+                            0.026558113443589475
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.00025887346069890075
+                        ],
+                        [
+                            "ham",
+                            0.002674679664896425
+                        ],
+                        [
+                            "2024",
+                            0.9970664468744046
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.010007261902134778
+                        ],
+                        [
+                            "ham",
+                            0.9759238772955433
+                        ],
+                        [
+                            "2024",
+                            0.014068860802321916
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9755990724998097
+                        ],
+                        [
+                            "ham",
+                            0.00942689536533489
+                        ],
+                        [
+                            "2024",
+                            0.014974032134855413
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                }
+            ]
+        },
+        "naive-bayes.chain": {
+            "kind": "naive-bayes",
+            "tokenizer": "chain",
+            "alpha": 1.0,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9999724273929196
+                        ],
+                        [
+                            "ham",
+                            3.454006114910699e-7
+                        ],
+                        [
+                            "2024",
+                            2.7227206468983934e-5
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            2.1466543206710923e-33
+                        ],
+                        [
+                            "ham",
+                            0.9999999999943807
+                        ],
+                        [
+                            "2024",
+                            5.6192111874803615e-12
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            7.376930730069797e-34
+                        ],
+                        [
+                            "ham",
+                            3.0262076686119408e-12
+                        ],
+                        [
+                            "2024",
+                            0.9999999999969738
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            2.720000854095788e-18
+                        ],
+                        [
+                            "ham",
+                            0.9999999967066981
+                        ],
+                        [
+                            "2024",
+                            3.293301947403991e-9
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            1.0
+                        ],
+                        [
+                            "ham",
+                            2.6178782060428235e-108
+                        ],
+                        [
+                            "2024",
+                            3.8422899976670314e-106
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            2.9871838949464637e-9
+                        ],
+                        [
+                            "ham",
+                            0.9362636130464564
+                        ],
+                        [
+                            "2024",
+                            0.06373638396635971
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.09191220222358465
+                        ],
+                        [
+                            "ham",
+                            0.00186984408130418
+                        ],
+                        [
+                            "2024",
+                            0.9062179536951112
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                }
+            ],
+            "sql": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9999724273929196
+                        ],
+                        [
+                            "ham",
+                            3.454006114910699e-7
+                        ],
+                        [
+                            "2024",
+                            2.7227206468983934e-5
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            2.1466543206710923e-33
+                        ],
+                        [
+                            "ham",
+                            0.9999999999943807
+                        ],
+                        [
+                            "2024",
+                            5.6192111874803615e-12
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            7.376930730069797e-34
+                        ],
+                        [
+                            "ham",
+                            3.0262076686119408e-12
+                        ],
+                        [
+                            "2024",
+                            0.9999999999969738
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            2.720000854095788e-18
+                        ],
+                        [
+                            "ham",
+                            0.9999999967066981
+                        ],
+                        [
+                            "2024",
+                            3.293301947403991e-9
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            1.0
+                        ],
+                        [
+                            "ham",
+                            2.6178782060428235e-108
+                        ],
+                        [
+                            "2024",
+                            3.8422899976670314e-106
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            2.9871838949464637e-9
+                        ],
+                        [
+                            "ham",
+                            0.9362636130464564
+                        ],
+                        [
+                            "2024",
+                            0.06373638396635971
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.09191220222358465
+                        ],
+                        [
+                            "ham",
+                            0.00186984408130418
+                        ],
+                        [
+                            "2024",
+                            0.9062179536951112
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                }
+            ]
+        },
+        "multinomial-naive-bayes.word": {
+            "kind": "multinomial-naive-bayes",
+            "tokenizer": "word",
+            "alpha": 1.0,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9982115986704221
+                        ],
+                        [
+                            "ham",
+                            9.368433881084608e-5
+                        ],
+                        [
+                            "2024",
+                            0.0016947169907672102
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.00011814243627729758
+                        ],
+                        [
+                            "ham",
+                            0.9809192504337734
+                        ],
+                        [
+                            "2024",
+                            0.018962607129949342
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.00023096797842795007
+                        ],
+                        [
+                            "ham",
+                            0.003458275381335183
+                        ],
+                        [
+                            "2024",
+                            0.9963107566402368
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.008043340200724025
+                        ],
+                        [
+                            "ham",
+                            0.979853779814191
+                        ],
+                        [
+                            "2024",
+                            0.012102879985084969
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9736315471700157
+                        ],
+                        [
+                            "ham",
+                            0.010787068358763105
+                        ],
+                        [
+                            "2024",
+                            0.015581384471221375
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.4848986523553529
+                        ],
+                        [
+                            "ham",
+                            0.10856827007430432
+                        ],
+                        [
+                            "2024",
+                            0.4065330775703427
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                }
+            ]
+        },
+        "multinomial-naive-bayes.word-configured": {
+            "kind": "multinomial-naive-bayes",
+            "tokenizer": "word-configured",
+            "alpha": 0.35,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.984580636710924
+                        ],
+                        [
+                            "ham",
+                            0.001943771147772751
+                        ],
+                        [
+                            "2024",
+                            0.013475592141303344
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.007865267435466686
+                        ],
+                        [
+                            "ham",
+                            0.9540957133122626
+                        ],
+                        [
+                            "2024",
+                            0.038039019252270795
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.006398649809367462
+                        ],
+                        [
+                            "ham",
+                            0.004326840791858371
+                        ],
+                        [
+                            "2024",
+                            0.9892745093987741
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.04841627890660456
+                        ],
+                        [
+                            "ham",
+                            0.9024030575751469
+                        ],
+                        [
+                            "2024",
+                            0.049180663518248534
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9194584610766087
+                        ],
+                        [
+                            "ham",
+                            0.044477899918123336
+                        ],
+                        [
+                            "2024",
+                            0.036063639005267926
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                }
+            ],
+            "sql": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.984580636710924
+                        ],
+                        [
+                            "ham",
+                            0.001943771147772751
+                        ],
+                        [
+                            "2024",
+                            0.013475592141303344
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.007865267435466686
+                        ],
+                        [
+                            "ham",
+                            0.9540957133122626
+                        ],
+                        [
+                            "2024",
+                            0.038039019252270795
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.006398649809367462
+                        ],
+                        [
+                            "ham",
+                            0.004326840791858371
+                        ],
+                        [
+                            "2024",
+                            0.9892745093987741
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.04841627890660456
+                        ],
+                        [
+                            "ham",
+                            0.9024030575751469
+                        ],
+                        [
+                            "2024",
+                            0.049180663518248534
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9194584610766087
+                        ],
+                        [
+                            "ham",
+                            0.044477899918123336
+                        ],
+                        [
+                            "2024",
+                            0.036063639005267926
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                }
+            ]
+        },
+        "multinomial-naive-bayes.ngram-characters": {
+            "kind": "multinomial-naive-bayes",
+            "tokenizer": "ngram-characters",
+            "alpha": 1.0,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.999912023723408
+                        ],
+                        [
+                            "ham",
+                            4.6163732556593743e-10
+                        ],
+                        [
+                            "2024",
+                            8.797581495467007e-5
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            6.544053404450755e-34
+                        ],
+                        [
+                            "ham",
+                            0.9999999999989666
+                        ],
+                        [
+                            "2024",
+                            1.0333413735736107e-12
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            5.276469317875136e-35
+                        ],
+                        [
+                            "ham",
+                            8.401128825140718e-17
+                        ],
+                        [
+                            "2024",
+                            1.0
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            5.936728516387276e-12
+                        ],
+                        [
+                            "ham",
+                            0.9999987309536003
+                        ],
+                        [
+                            "2024",
+                            1.2690404629572066e-6
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            1.0
+                        ],
+                        [
+                            "ham",
+                            5.6708565112735064e-139
+                        ],
+                        [
+                            "2024",
+                            1.563906368524479e-132
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            2.6476639372367213e-7
+                        ],
+                        [
+                            "ham",
+                            0.9949086861624751
+                        ],
+                        [
+                            "2024",
+                            0.005091049071131213
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.5491154712477475
+                        ],
+                        [
+                            "ham",
+                            0.04503257483576972
+                        ],
+                        [
+                            "2024",
+                            0.4058519539164828
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                }
+            ]
+        },
+        "multinomial-naive-bayes.ngram-words": {
+            "kind": "multinomial-naive-bayes",
+            "tokenizer": "ngram-words",
+            "alpha": 1.0,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.0336818640215472
+                        ],
+                        [
+                            "ham",
+                            0.8167741174777855
+                        ],
+                        [
+                            "2024",
+                            0.14954401850066731
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.7657474698947158
+                        ],
+                        [
+                            "ham",
+                            0.132107937838148
+                        ],
+                        [
+                            "2024",
+                            0.10214459226713615
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                }
+            ]
+        },
+        "multinomial-naive-bayes.regex": {
+            "kind": "multinomial-naive-bayes",
+            "tokenizer": "regex",
+            "alpha": 1.0,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9983238731157792
+                        ],
+                        [
+                            "ham",
+                            7.738410334936953e-5
+                        ],
+                        [
+                            "2024",
+                            0.0015987427808715651
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.00019254276545291628
+                        ],
+                        [
+                            "ham",
+                            0.9732493437909577
+                        ],
+                        [
+                            "2024",
+                            0.026558113443589475
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.00025887346069890075
+                        ],
+                        [
+                            "ham",
+                            0.002674679664896425
+                        ],
+                        [
+                            "2024",
+                            0.9970664468744046
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.010007261902134778
+                        ],
+                        [
+                            "ham",
+                            0.9759238772955433
+                        ],
+                        [
+                            "2024",
+                            0.014068860802321916
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9755990724998097
+                        ],
+                        [
+                            "ham",
+                            0.00942689536533489
+                        ],
+                        [
+                            "2024",
+                            0.014974032134855413
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                }
+            ]
+        },
+        "multinomial-naive-bayes.chain": {
+            "kind": "multinomial-naive-bayes",
+            "tokenizer": "chain",
+            "alpha": 1.0,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9999724273929196
+                        ],
+                        [
+                            "ham",
+                            3.454006114910699e-7
+                        ],
+                        [
+                            "2024",
+                            2.7227206468983934e-5
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            2.1466543206710923e-33
+                        ],
+                        [
+                            "ham",
+                            0.9999999999943807
+                        ],
+                        [
+                            "2024",
+                            5.6192111874803615e-12
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            7.376930730069797e-34
+                        ],
+                        [
+                            "ham",
+                            3.0262076686119408e-12
+                        ],
+                        [
+                            "2024",
+                            0.9999999999969738
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            2.720000854095788e-18
+                        ],
+                        [
+                            "ham",
+                            0.9999999967066981
+                        ],
+                        [
+                            "2024",
+                            3.293301947403991e-9
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            1.0
+                        ],
+                        [
+                            "ham",
+                            2.6178782060428235e-108
+                        ],
+                        [
+                            "2024",
+                            3.8422899976670314e-106
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            2.9871838949464637e-9
+                        ],
+                        [
+                            "ham",
+                            0.9362636130464564
+                        ],
+                        [
+                            "2024",
+                            0.06373638396635971
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.09191220222358465
+                        ],
+                        [
+                            "ham",
+                            0.00186984408130418
+                        ],
+                        [
+                            "2024",
+                            0.9062179536951112
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                }
+            ],
+            "sql": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9999724273929196
+                        ],
+                        [
+                            "ham",
+                            3.454006114910699e-7
+                        ],
+                        [
+                            "2024",
+                            2.7227206468983934e-5
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            2.1466543206710923e-33
+                        ],
+                        [
+                            "ham",
+                            0.9999999999943807
+                        ],
+                        [
+                            "2024",
+                            5.6192111874803615e-12
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            7.376930730069797e-34
+                        ],
+                        [
+                            "ham",
+                            3.0262076686119408e-12
+                        ],
+                        [
+                            "2024",
+                            0.9999999999969738
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            2.720000854095788e-18
+                        ],
+                        [
+                            "ham",
+                            0.9999999967066981
+                        ],
+                        [
+                            "2024",
+                            3.293301947403991e-9
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            1.0
+                        ],
+                        [
+                            "ham",
+                            2.6178782060428235e-108
+                        ],
+                        [
+                            "2024",
+                            3.8422899976670314e-106
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            2.9871838949464637e-9
+                        ],
+                        [
+                            "ham",
+                            0.9362636130464564
+                        ],
+                        [
+                            "2024",
+                            0.06373638396635971
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.09191220222358465
+                        ],
+                        [
+                            "ham",
+                            0.00186984408130418
+                        ],
+                        [
+                            "2024",
+                            0.9062179536951112
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33333333333333326
+                        ],
+                        [
+                            "ham",
+                            0.4444444444444444
+                        ],
+                        [
+                            "2024",
+                            0.2222222222222222
+                        ]
+                    ]
+                }
+            ]
+        },
+        "bernoulli-naive-bayes.word": {
+            "kind": "bernoulli-naive-bayes",
+            "tokenizer": "word",
+            "alpha": 1.0,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9762699309568205
+                        ],
+                        [
+                            "ham",
+                            0.023056666570303405
+                        ],
+                        [
+                            "2024",
+                            0.000673402472876184
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.0009761456633548876
+                        ],
+                        [
+                            "ham",
+                            0.9959212107217008
+                        ],
+                        [
+                            "2024",
+                            0.0031026436149442283
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.031091879528730007
+                        ],
+                        [
+                            "ham",
+                            0.37596164669469145
+                        ],
+                        [
+                            "2024",
+                            0.5929464737765786
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.027436554145222426
+                        ],
+                        [
+                            "ham",
+                            0.9719578479864753
+                        ],
+                        [
+                            "2024",
+                            0.0006055978683022245
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.848779045601754
+                        ],
+                        [
+                            "ham",
+                            0.1503427599203006
+                        ],
+                        [
+                            "2024",
+                            0.0008781944779455489
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.18390741903217678
+                        ],
+                        [
+                            "ham",
+                            0.814380052452708
+                        ],
+                        [
+                            "2024",
+                            0.001712528515115456
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.426907128516089
+                        ],
+                        [
+                            "ham",
+                            0.5671298931978479
+                        ],
+                        [
+                            "2024",
+                            0.005962978286063172
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.18390741903217678
+                        ],
+                        [
+                            "ham",
+                            0.814380052452708
+                        ],
+                        [
+                            "2024",
+                            0.001712528515115456
+                        ]
+                    ]
+                }
+            ]
+        },
+        "bernoulli-naive-bayes.word-configured": {
+            "kind": "bernoulli-naive-bayes",
+            "tokenizer": "word-configured",
+            "alpha": 0.35,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9982279431895401
+                        ],
+                        [
+                            "ham",
+                            0.001328462321399785
+                        ],
+                        [
+                            "2024",
+                            0.0004435944890600485
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.001574799203898131
+                        ],
+                        [
+                            "ham",
+                            0.9973570169948826
+                        ],
+                        [
+                            "2024",
+                            0.0010681838012191274
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.008374012865094522
+                        ],
+                        [
+                            "ham",
+                            0.003937969894678441
+                        ],
+                        [
+                            "2024",
+                            0.987688017240227
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.014872327273168725
+                        ],
+                        [
+                            "ham",
+                            0.984073715533743
+                        ],
+                        [
+                            "2024",
+                            0.0010539571930881168
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9712832793612329
+                        ],
+                        [
+                            "ham",
+                            0.027965380785866873
+                        ],
+                        [
+                            "2024",
+                            0.0007513398529002756
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.18240232323310115
+                        ],
+                        [
+                            "ham",
+                            0.8112367482585554
+                        ],
+                        [
+                            "2024",
+                            0.006360928508343365
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.18240232323310115
+                        ],
+                        [
+                            "ham",
+                            0.8112367482585554
+                        ],
+                        [
+                            "2024",
+                            0.006360928508343365
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.18240232323310115
+                        ],
+                        [
+                            "ham",
+                            0.8112367482585554
+                        ],
+                        [
+                            "2024",
+                            0.006360928508343365
+                        ]
+                    ]
+                }
+            ],
+            "sql": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9982279431895401
+                        ],
+                        [
+                            "ham",
+                            0.001328462321399785
+                        ],
+                        [
+                            "2024",
+                            0.0004435944890600485
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.001574799203898131
+                        ],
+                        [
+                            "ham",
+                            0.9973570169948826
+                        ],
+                        [
+                            "2024",
+                            0.0010681838012191274
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.008374012865094522
+                        ],
+                        [
+                            "ham",
+                            0.003937969894678441
+                        ],
+                        [
+                            "2024",
+                            0.987688017240227
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.014872327273168725
+                        ],
+                        [
+                            "ham",
+                            0.984073715533743
+                        ],
+                        [
+                            "2024",
+                            0.0010539571930881168
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9712832793612329
+                        ],
+                        [
+                            "ham",
+                            0.027965380785866873
+                        ],
+                        [
+                            "2024",
+                            0.0007513398529002756
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.18240232323310115
+                        ],
+                        [
+                            "ham",
+                            0.8112367482585554
+                        ],
+                        [
+                            "2024",
+                            0.006360928508343365
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.18240232323310115
+                        ],
+                        [
+                            "ham",
+                            0.8112367482585554
+                        ],
+                        [
+                            "2024",
+                            0.006360928508343365
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.18240232323310115
+                        ],
+                        [
+                            "ham",
+                            0.8112367482585554
+                        ],
+                        [
+                            "2024",
+                            0.006360928508343365
+                        ]
+                    ]
+                }
+            ]
+        },
+        "bernoulli-naive-bayes.ngram-characters": {
+            "kind": "bernoulli-naive-bayes",
+            "tokenizer": "ngram-characters",
+            "alpha": 1.0,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9999705901128592
+                        ],
+                        [
+                            "ham",
+                            2.9409887140595542e-5
+                        ],
+                        [
+                            "2024",
+                            2.0177622849950827e-16
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            1.1120042226617638e-15
+                        ],
+                        [
+                            "ham",
+                            0.9999999999999989
+                        ],
+                        [
+                            "2024",
+                            1.7543914430084743e-18
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            1.7676281988677008e-6
+                        ],
+                        [
+                            "ham",
+                            0.14633116956577957
+                        ],
+                        [
+                            "2024",
+                            0.8536670628060216
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            1.3600466391887894e-7
+                        ],
+                        [
+                            "ham",
+                            0.9999998639953361
+                        ],
+                        [
+                            "2024",
+                            1.798525108138751e-18
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9999959296833617
+                        ],
+                        [
+                            "ham",
+                            4.070316638381902e-6
+                        ],
+                        [
+                            "2024",
+                            6.650508084065925e-19
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            4.029752128918356e-6
+                        ],
+                        [
+                            "ham",
+                            0.9999959702478709
+                        ],
+                        [
+                            "2024",
+                            2.2762494768117343e-16
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.002572417357944303
+                        ],
+                        [
+                            "ham",
+                            0.9974275826420547
+                        ],
+                        [
+                            "2024",
+                            9.578263340989054e-16
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            6.96295487853983e-5
+                        ],
+                        [
+                            "ham",
+                            0.9999303704512145
+                        ],
+                        [
+                            "2024",
+                            6.913654219922891e-17
+                        ]
+                    ]
+                }
+            ]
+        },
+        "bernoulli-naive-bayes.ngram-words": {
+            "kind": "bernoulli-naive-bayes",
+            "tokenizer": "ngram-words",
+            "alpha": 1.0,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.05839243546290897
+                        ],
+                        [
+                            "ham",
+                            0.9411542947709571
+                        ],
+                        [
+                            "2024",
+                            0.0004532697661338734
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.015264291972982565
+                        ],
+                        [
+                            "ham",
+                            0.9841037684503292
+                        ],
+                        [
+                            "2024",
+                            0.0006319395766882926
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.05839243546290897
+                        ],
+                        [
+                            "ham",
+                            0.9411542947709571
+                        ],
+                        [
+                            "2024",
+                            0.0004532697661338734
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.05839243546290897
+                        ],
+                        [
+                            "ham",
+                            0.9411542947709571
+                        ],
+                        [
+                            "2024",
+                            0.0004532697661338734
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.17125621110692962
+                        ],
+                        [
+                            "ham",
+                            0.8280791029440939
+                        ],
+                        [
+                            "2024",
+                            0.000664685948976378
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.05839243546290897
+                        ],
+                        [
+                            "ham",
+                            0.9411542947709571
+                        ],
+                        [
+                            "2024",
+                            0.0004532697661338734
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.05839243546290897
+                        ],
+                        [
+                            "ham",
+                            0.9411542947709571
+                        ],
+                        [
+                            "2024",
+                            0.0004532697661338734
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.05839243546290897
+                        ],
+                        [
+                            "ham",
+                            0.9411542947709571
+                        ],
+                        [
+                            "2024",
+                            0.0004532697661338734
+                        ]
+                    ]
+                }
+            ]
+        },
+        "bernoulli-naive-bayes.regex": {
+            "kind": "bernoulli-naive-bayes",
+            "tokenizer": "regex",
+            "alpha": 1.0,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9872591388096584
+                        ],
+                        [
+                            "ham",
+                            0.012087117983274925
+                        ],
+                        [
+                            "2024",
+                            0.0006537432070664698
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.0018763363343612374
+                        ],
+                        [
+                            "ham",
+                            0.9923983513078559
+                        ],
+                        [
+                            "2024",
+                            0.005725312357782966
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.039098511302569076
+                        ],
+                        [
+                            "ham",
+                            0.2450878496430351
+                        ],
+                        [
+                            "2024",
+                            0.7158136390543959
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.051584020704082
+                        ],
+                        [
+                            "ham",
+                            0.9473229263600779
+                        ],
+                        [
+                            "2024",
+                            0.0010930529358402666
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9150666582113949
+                        ],
+                        [
+                            "ham",
+                            0.0840244335977831
+                        ],
+                        [
+                            "2024",
+                            0.0009089081908220998
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3026156511012254
+                        ],
+                        [
+                            "ham",
+                            0.6946791376735614
+                        ],
+                        [
+                            "2024",
+                            0.00270521122521321
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3026156511012254
+                        ],
+                        [
+                            "ham",
+                            0.6946791376735614
+                        ],
+                        [
+                            "2024",
+                            0.00270521122521321
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3026156511012254
+                        ],
+                        [
+                            "ham",
+                            0.6946791376735614
+                        ],
+                        [
+                            "2024",
+                            0.00270521122521321
+                        ]
+                    ]
+                }
+            ]
+        },
+        "bernoulli-naive-bayes.chain": {
+            "kind": "bernoulli-naive-bayes",
+            "tokenizer": "chain",
+            "alpha": 1.0,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.999972779975734
+                        ],
+                        [
+                            "ham",
+                            2.7220024262312323e-5
+                        ],
+                        [
+                            "2024",
+                            3.683198128101115e-15
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            3.906617749630729e-14
+                        ],
+                        [
+                            "ham",
+                            0.9999999999999598
+                        ],
+                        [
+                            "2024",
+                            1.1404079914006043e-15
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            4.352271173085759e-9
+                        ],
+                        [
+                            "ham",
+                            0.016673473076277964
+                        ],
+                        [
+                            "2024",
+                            0.9833265225714509
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            1.771636459234605e-7
+                        ],
+                        [
+                            "ham",
+                            0.9999998228363539
+                        ],
+                        [
+                            "2024",
+                            3.041087438298176e-16
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9999988837797426
+                        ],
+                        [
+                            "ham",
+                            1.1162202575337516e-6
+                        ],
+                        [
+                            "2024",
+                            3.596967066601816e-18
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            5.3086339239105604e-5
+                        ],
+                        [
+                            "ham",
+                            0.9999469136228841
+                        ],
+                        [
+                            "2024",
+                            3.787671186571226e-11
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.7413891982520927
+                        ],
+                        [
+                            "ham",
+                            0.2586108017309006
+                        ],
+                        [
+                            "2024",
+                            1.7006678556496888e-11
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.02269421076193377
+                        ],
+                        [
+                            "ham",
+                            0.9773057892377577
+                        ],
+                        [
+                            "2024",
+                            3.0849245827740114e-13
+                        ]
+                    ]
+                }
+            ],
+            "sql": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.999972779975734
+                        ],
+                        [
+                            "ham",
+                            2.7220024262312323e-5
+                        ],
+                        [
+                            "2024",
+                            3.683198128101115e-15
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            3.906617749630729e-14
+                        ],
+                        [
+                            "ham",
+                            0.9999999999999598
+                        ],
+                        [
+                            "2024",
+                            1.1404079914006043e-15
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            4.352271173085759e-9
+                        ],
+                        [
+                            "ham",
+                            0.016673473076277964
+                        ],
+                        [
+                            "2024",
+                            0.9833265225714509
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            1.771636459234605e-7
+                        ],
+                        [
+                            "ham",
+                            0.9999998228363539
+                        ],
+                        [
+                            "2024",
+                            3.041087438298176e-16
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.9999988837797426
+                        ],
+                        [
+                            "ham",
+                            1.1162202575337516e-6
+                        ],
+                        [
+                            "2024",
+                            3.596967066601816e-18
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            5.3086339239105604e-5
+                        ],
+                        [
+                            "ham",
+                            0.9999469136228841
+                        ],
+                        [
+                            "2024",
+                            3.787671186571226e-11
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.7413891982520927
+                        ],
+                        [
+                            "ham",
+                            0.2586108017309006
+                        ],
+                        [
+                            "2024",
+                            1.7006678556496888e-11
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.02269421076193377
+                        ],
+                        [
+                            "ham",
+                            0.9773057892377577
+                        ],
+                        [
+                            "2024",
+                            3.0849245827740114e-13
+                        ]
+                    ]
+                }
+            ]
+        },
+        "complement-naive-bayes.word": {
+            "kind": "complement-naive-bayes",
+            "tokenizer": "word",
+            "alpha": 1.0,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.34057559173670093
+                        ],
+                        [
+                            "ham",
+                            0.32803501923103257
+                        ],
+                        [
+                            "2024",
+                            0.33138938903226656
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3278856525391975
+                        ],
+                        [
+                            "ham",
+                            0.33783792869872153
+                        ],
+                        [
+                            "2024",
+                            0.334276418762081
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3289135538233203
+                        ],
+                        [
+                            "ham",
+                            0.33184265186004147
+                        ],
+                        [
+                            "2024",
+                            0.3392437943166382
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3305950759684197
+                        ],
+                        [
+                            "ham",
+                            0.33766722028191243
+                        ],
+                        [
+                            "2024",
+                            0.33173770374966793
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3375965771978506
+                        ],
+                        [
+                            "ham",
+                            0.3305108675208146
+                        ],
+                        [
+                            "2024",
+                            0.33189255528133477
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3333333333333333
+                        ],
+                        [
+                            "ham",
+                            0.3333333333333333
+                        ],
+                        [
+                            "2024",
+                            0.3333333333333333
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.333779393024406
+                        ],
+                        [
+                            "ham",
+                            0.33211682396536907
+                        ],
+                        [
+                            "2024",
+                            0.3341037830102249
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3333333333333333
+                        ],
+                        [
+                            "ham",
+                            0.3333333333333333
+                        ],
+                        [
+                            "2024",
+                            0.3333333333333333
+                        ]
+                    ]
+                }
+            ]
+        },
+        "complement-naive-bayes.word-configured": {
+            "kind": "complement-naive-bayes",
+            "tokenizer": "word-configured",
+            "alpha": 0.35,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.34096356563720737
+                        ],
+                        [
+                            "ham",
+                            0.3279317202867528
+                        ],
+                        [
+                            "2024",
+                            0.33110471407603986
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.32965966170313854
+                        ],
+                        [
+                            "ham",
+                            0.33810812277995517
+                        ],
+                        [
+                            "2024",
+                            0.33223221551690624
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3299613326590656
+                        ],
+                        [
+                            "ham",
+                            0.32900572937080746
+                        ],
+                        [
+                            "2024",
+                            0.3410329379701269
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33105988285898985
+                        ],
+                        [
+                            "ham",
+                            0.33704218287588344
+                        ],
+                        [
+                            "2024",
+                            0.3318979342651266
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3384849570205735
+                        ],
+                        [
+                            "ham",
+                            0.33013824143167214
+                        ],
+                        [
+                            "2024",
+                            0.33137680154775423
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3333333333333333
+                        ],
+                        [
+                            "ham",
+                            0.3333333333333333
+                        ],
+                        [
+                            "2024",
+                            0.3333333333333333
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3333333333333333
+                        ],
+                        [
+                            "ham",
+                            0.3333333333333333
+                        ],
+                        [
+                            "2024",
+                            0.3333333333333333
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3333333333333333
+                        ],
+                        [
+                            "ham",
+                            0.3333333333333333
+                        ],
+                        [
+                            "2024",
+                            0.3333333333333333
+                        ]
+                    ]
+                }
+            ],
+            "sql": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.34096356563720737
+                        ],
+                        [
+                            "ham",
+                            0.3279317202867528
+                        ],
+                        [
+                            "2024",
+                            0.33110471407603986
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.32965966170313854
+                        ],
+                        [
+                            "ham",
+                            0.33810812277995517
+                        ],
+                        [
+                            "2024",
+                            0.33223221551690624
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3299613326590656
+                        ],
+                        [
+                            "ham",
+                            0.32900572937080746
+                        ],
+                        [
+                            "2024",
+                            0.3410329379701269
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33105988285898985
+                        ],
+                        [
+                            "ham",
+                            0.33704218287588344
+                        ],
+                        [
+                            "2024",
+                            0.3318979342651266
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3384849570205735
+                        ],
+                        [
+                            "ham",
+                            0.33013824143167214
+                        ],
+                        [
+                            "2024",
+                            0.33137680154775423
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3333333333333333
+                        ],
+                        [
+                            "ham",
+                            0.3333333333333333
+                        ],
+                        [
+                            "2024",
+                            0.3333333333333333
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3333333333333333
+                        ],
+                        [
+                            "ham",
+                            0.3333333333333333
+                        ],
+                        [
+                            "2024",
+                            0.3333333333333333
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3333333333333333
+                        ],
+                        [
+                            "ham",
+                            0.3333333333333333
+                        ],
+                        [
+                            "2024",
+                            0.3333333333333333
+                        ]
+                    ]
+                }
+            ]
+        },
+        "complement-naive-bayes.ngram-characters": {
+            "kind": "complement-naive-bayes",
+            "tokenizer": "ngram-characters",
+            "alpha": 1.0,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33586325125652433
+                        ],
+                        [
+                            "ham",
+                            0.3314968803266655
+                        ],
+                        [
+                            "2024",
+                            0.3326398684168102
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3299517555500665
+                        ],
+                        [
+                            "ham",
+                            0.33703309398879444
+                        ],
+                        [
+                            "2024",
+                            0.33301515046113916
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.330142045480948
+                        ],
+                        [
+                            "ham",
+                            0.3324718983701081
+                        ],
+                        [
+                            "2024",
+                            0.3373860561489439
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3322112163250364
+                        ],
+                        [
+                            "ham",
+                            0.3349556845592158
+                        ],
+                        [
+                            "2024",
+                            0.33283309911574765
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.37109638763272207
+                        ],
+                        [
+                            "ham",
+                            0.31325311525570454
+                        ],
+                        [
+                            "2024",
+                            0.31565049711157345
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33297581170223894
+                        ],
+                        [
+                            "ham",
+                            0.33386585127307705
+                        ],
+                        [
+                            "2024",
+                            0.3331583370246841
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33371448757529365
+                        ],
+                        [
+                            "ham",
+                            0.332980973979008
+                        ],
+                        [
+                            "2024",
+                            0.3333045384456983
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3333333333333333
+                        ],
+                        [
+                            "ham",
+                            0.3333333333333333
+                        ],
+                        [
+                            "2024",
+                            0.3333333333333333
+                        ]
+                    ]
+                }
+            ]
+        },
+        "complement-naive-bayes.ngram-words": {
+            "kind": "complement-naive-bayes",
+            "tokenizer": "ngram-words",
+            "alpha": 1.0,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3333333333333333
+                        ],
+                        [
+                            "ham",
+                            0.3333333333333333
+                        ],
+                        [
+                            "2024",
+                            0.3333333333333333
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3320581907016203
+                        ],
+                        [
+                            "ham",
+                            0.33455823174310373
+                        ],
+                        [
+                            "2024",
+                            0.3333835775552759
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3333333333333333
+                        ],
+                        [
+                            "ham",
+                            0.3333333333333333
+                        ],
+                        [
+                            "2024",
+                            0.3333333333333333
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3333333333333333
+                        ],
+                        [
+                            "ham",
+                            0.3333333333333333
+                        ],
+                        [
+                            "2024",
+                            0.3333333333333333
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3346609350335261
+                        ],
+                        [
+                            "ham",
+                            0.33245522381732223
+                        ],
+                        [
+                            "2024",
+                            0.33288384114915165
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3333333333333333
+                        ],
+                        [
+                            "ham",
+                            0.3333333333333333
+                        ],
+                        [
+                            "2024",
+                            0.3333333333333333
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3333333333333333
+                        ],
+                        [
+                            "ham",
+                            0.3333333333333333
+                        ],
+                        [
+                            "2024",
+                            0.3333333333333333
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3333333333333333
+                        ],
+                        [
+                            "ham",
+                            0.3333333333333333
+                        ],
+                        [
+                            "2024",
+                            0.3333333333333333
+                        ]
+                    ]
+                }
+            ]
+        },
+        "complement-naive-bayes.regex": {
+            "kind": "complement-naive-bayes",
+            "tokenizer": "regex",
+            "alpha": 1.0,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3410463622865128
+                        ],
+                        [
+                            "ham",
+                            0.3276397059662903
+                        ],
+                        [
+                            "2024",
+                            0.3313139317471969
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.32793788946927493
+                        ],
+                        [
+                            "ham",
+                            0.33768448448545774
+                        ],
+                        [
+                            "2024",
+                            0.3343776260452673
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.32893434876471633
+                        ],
+                        [
+                            "ham",
+                            0.33149786579662655
+                        ],
+                        [
+                            "2024",
+                            0.3395677854386572
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3306055696742276
+                        ],
+                        [
+                            "ham",
+                            0.33770920413827105
+                        ],
+                        [
+                            "2024",
+                            0.33168522618750135
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3378894100212696
+                        ],
+                        [
+                            "ham",
+                            0.33027406886491845
+                        ],
+                        [
+                            "2024",
+                            0.331836521113812
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3333333333333333
+                        ],
+                        [
+                            "ham",
+                            0.3333333333333333
+                        ],
+                        [
+                            "2024",
+                            0.3333333333333333
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3333333333333333
+                        ],
+                        [
+                            "ham",
+                            0.3333333333333333
+                        ],
+                        [
+                            "2024",
+                            0.3333333333333333
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3333333333333333
+                        ],
+                        [
+                            "ham",
+                            0.3333333333333333
+                        ],
+                        [
+                            "2024",
+                            0.3333333333333333
+                        ]
+                    ]
+                }
+            ]
+        },
+        "complement-naive-bayes.chain": {
+            "kind": "complement-naive-bayes",
+            "tokenizer": "chain",
+            "alpha": 1.0,
+            "documents": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33659759727925237
+                        ],
+                        [
+                            "ham",
+                            0.3313044550998274
+                        ],
+                        [
+                            "2024",
+                            0.3320979476209202
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.32945911192885213
+                        ],
+                        [
+                            "ham",
+                            0.3376273839798894
+                        ],
+                        [
+                            "2024",
+                            0.3329135040912586
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.32880480352805436
+                        ],
+                        [
+                            "ham",
+                            0.3333944376375042
+                        ],
+                        [
+                            "2024",
+                            0.33780075883444133
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3306112281439646
+                        ],
+                        [
+                            "ham",
+                            0.3371269709357189
+                        ],
+                        [
+                            "2024",
+                            0.33226180092031654
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.37401679341258975
+                        ],
+                        [
+                            "ham",
+                            0.3116027369569403
+                        ],
+                        [
+                            "2024",
+                            0.31438046963047006
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33306600233256645
+                        ],
+                        [
+                            "ham",
+                            0.33372301234954604
+                        ],
+                        [
+                            "2024",
+                            0.3332109853178875
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3337861598685745
+                        ],
+                        [
+                            "ham",
+                            0.3326669909093225
+                        ],
+                        [
+                            "2024",
+                            0.3335468492221028
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3333333333333333
+                        ],
+                        [
+                            "ham",
+                            0.3333333333333333
+                        ],
+                        [
+                            "2024",
+                            0.3333333333333333
+                        ]
+                    ]
+                }
+            ],
+            "sql": [
+                {
+                    "document": "free cheap money",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33659759727925237
+                        ],
+                        [
+                            "ham",
+                            0.3313044550998274
+                        ],
+                        [
+                            "2024",
+                            0.3320979476209202
+                        ]
+                    ]
+                },
+                {
+                    "document": "see you at the office for lunch tomorrow",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.32945911192885213
+                        ],
+                        [
+                            "ham",
+                            0.3376273839798894
+                        ],
+                        [
+                            "2024",
+                            0.3329135040912586
+                        ]
+                    ]
+                },
+                {
+                    "document": "the annual money report is attached",
+                    "class": "2024",
+                    "scores": [
+                        [
+                            "spam",
+                            0.32880480352805436
+                        ],
+                        [
+                            "ham",
+                            0.3333944376375042
+                        ],
+                        [
+                            "2024",
+                            0.33780075883444133
+                        ]
+                    ]
+                },
+                {
+                    "document": "café Büro 完成",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3306112281439646
+                        ],
+                        [
+                            "ham",
+                            0.3371269709357189
+                        ],
+                        [
+                            "2024",
+                            0.33226180092031654
+                        ]
+                    ]
+                },
+                {
+                    "document": "prize longtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtokenlongtoken",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.37401679341258975
+                        ],
+                        [
+                            "ham",
+                            0.3116027369569403
+                        ],
+                        [
+                            "2024",
+                            0.31438046963047006
+                        ]
+                    ]
+                },
+                {
+                    "document": "words that were never seen",
+                    "class": "ham",
+                    "scores": [
+                        [
+                            "spam",
+                            0.33306600233256645
+                        ],
+                        [
+                            "ham",
+                            0.33372301234954604
+                        ],
+                        [
+                            "2024",
+                            0.3332109853178875
+                        ]
+                    ]
+                },
+                {
+                    "document": "100",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3337861598685745
+                        ],
+                        [
+                            "ham",
+                            0.3326669909093225
+                        ],
+                        [
+                            "2024",
+                            0.3335468492221028
+                        ]
+                    ]
+                },
+                {
+                    "document": "",
+                    "class": "spam",
+                    "scores": [
+                        [
+                            "spam",
+                            0.3333333333333333
+                        ],
+                        [
+                            "ham",
+                            0.3333333333333333
+                        ],
+                        [
+                            "2024",
+                            0.3333333333333333
+                        ]
+                    ]
+                }
+            ]
+        }
+    }
+}
