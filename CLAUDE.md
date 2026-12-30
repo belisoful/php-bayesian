@@ -8,7 +8,7 @@ algorithms live only here.
 
 - **A saved model must load and score the same in every later release.** `tests/fixtures/v*` hold
   models saved by `prado-bayesian` 0.1.0 and 0.2.0 with the scores those releases computed, and
-  `SavedModelsTest` compares them, 0.2.0's to the last bit. Never regenerate a fixture to make a
+  `SavedModelsTest` compares them, 0.2.0's to the last bit (within 1e-14 on Windows). Never regenerate a fixture to make a
   test pass; add a directory for a new release with `tests/fixtures/generate.php`.
 - A change to the payload raises `NaiveBayesClassifier::FORMAT_VERSION`; a change to the SQL or
   Redis rows raises that storage's `TOKEN_LAYOUT_VERSION`. The older one is still read.

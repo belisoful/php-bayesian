@@ -456,7 +456,8 @@ to go back.
 
 `prado-bayesian` 0.1 and 0.2 held these algorithms before this library did. Their models load
 here from every backend, and the test suite compares the scores with those the releases computed:
-the same to the last bit for 0.2, and within 1e-12 for 0.1.
+the same to the last bit for 0.2 (on Windows, whose `log()` rounds differently, within 1e-14),
+and within 1e-12 for 0.1.
 
 What changed is how a tokenizer is named. Those releases wrote its PHP class name; this library
 writes `word`, `ngram`, `regex` or `chain`, so a saved model depends on no class name but that of

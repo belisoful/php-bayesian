@@ -21,12 +21,16 @@ use PHPUnit\Framework\TestCase;
  * Loads models that released versions of prado-bayesian saved and compares every score with
  * the one that release computed (see tests/fixtures/generate.php).
  *
- * The scores of 0.2.0 must be the same to the last bit.  0.1.0 summed the aggregates of the
+ * The scores of 0.2.0 must be the same to the last bit, but for Windows: its log() and exp()
+ * round some results the other way, which moves a score by a unit in the last place.  0.1.0 summed the aggregates of the
  * Bernoulli and Complement models in another order, so its scores differ from 0.2.0's by up to
  * 1.2e-13.
  */
 class SavedModelsTest extends TestCase
 {
+	/** How far a score of 0.2.0 may be from the one stored. */
+	private const EXACT = PHP_OS_FAMILY === 'Windows' ? 1e-14 : 0.0;
+
 	private const CLASSES = [
 		'naive-bayes' => NaiveBayesClassifier::class,
 		'multinomial-naive-bayes' => MultinomialNaiveBayes::class,
@@ -46,7 +50,7 @@ class SavedModelsTest extends TestCase
 
 	public static function versions(): array
 	{
-		return ['0.1.0' => ['v0.1.0', 1e-12], '0.2.0' => ['v0.2.0', 0.0]];
+		return ['0.1.0' => ['v0.1.0', 1e-12], '0.2.0' => ['v0.2.0', self::EXACT]];
 	}
 
 	private static function directory(string $version): string
@@ -145,7 +149,7 @@ class SavedModelsTest extends TestCase
 			$loaded = 0;
 			foreach (self::expected('v0.2.0')['models'] as $name => $model) {
 				if ($storage->exists($name)) {
-					$this->assertScores($model, $storage, $name, 0.0);
+					$this->assertScores($model, $storage, $name, self::EXACT);
 					$loaded++;
 				}
 			}
@@ -169,7 +173,7 @@ class SavedModelsTest extends TestCase
 			$actual = $tagger->probabilities($document['document']);
 			foreach ($document['probabilities'] as $label => $probability) {
 				[$label, $probability] = is_array($probability) ? $probability : [$label, $probability];
-				self::assertSame((float) $probability, $actual[$label], (string) $label);
+				self::assertEqualsWithDelta((float) $probability, $actual[$label], self::EXACT, (string) $label);
 			}
 		}
 	}
