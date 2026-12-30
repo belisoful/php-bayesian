@@ -59,11 +59,8 @@ interface StorageInterface
 	/**
 	 * Returns the names of all stored models, in ascending order by name.
 	 *
-	 * Every backend sorts, so a caller can compare or display the list without knowing which
-	 * storage is configured.  The sort is by the backend's natural string ordering, which is
-	 * byte order for the in-process, file, and Redis backends and the column collation for
-	 * {@see SqlStorage} — the two can disagree on case and accents, so callers that
-	 * need one exact ordering across backends should re-sort the returned names themselves.
+	 * Every backend sorts in byte order, so a caller can compare or display the list without
+	 * knowing which storage is configured.  Every name is a string, a numeric one too.
 	 * @return string[] The model names, sorted ascending.
 	 */
 	public function list(): array;

@@ -27,8 +27,14 @@ use Belisoful\Bayesian\Exception\InvalidValueException;
 final class Payload
 {
 	/**
+	 * The largest count a model may hold.  It is far above any corpus, and small enough that the
+	 * sum over millions of categories is still an integer.
+	 */
+	public const MAX_COUNT = 1 << 40;
+
+	/**
 	 * Returns an integer: ints as they are, floats and numeric strings truncated, booleans as
-	 * 0/1; anything else is the default.
+	 * 0/1; anything else, and a number no integer can hold, is the default.
 	 * @param mixed $value The raw value.
 	 * @param int $default The value to use when the raw value is not numeric.
 	 * @return int The integer.
@@ -39,15 +45,57 @@ final class Payload
 			return $value;
 		}
 		if (is_float($value)) {
-			return is_finite($value) ? (int) $value : $default;
+			// The bounds are exact as floats; NAN and INF fail the comparison.
+			return $value >= -9223372036854775808.0 && $value < 9223372036854775808.0 ? (int) $value : $default;
 		}
 		if (is_bool($value)) {
 			return $value ? 1 : 0;
 		}
 		if (is_string($value) && is_numeric($value)) {
-			return (int) $value;
+			return self::int($value + 0, $default);
 		}
 		return $default;
+	}
+
+	/**
+	 * Returns a count read from a saved model.  A negative or impossibly large one means the
+	 * model was damaged or tampered with, and would end in a wrong score or an overflow later.
+	 * @param mixed $value The raw value; one that is not numeric is 0.
+	 * @param string $model The model name, for the message.
+	 * @param string $field What the count is of, for the message.
+	 * @throws InvalidValueException When the number is below zero or above {@see MAX_COUNT}.
+	 * @return int The count.
+	 */
+	public static function count($value, string $model, string $field): int
+	{
+		if (!is_int($value)) {
+			if (is_numeric($value) && !((float) $value >= 0.0 && (float) $value <= self::MAX_COUNT)) {
+				throw new InvalidValueException('bayesian_model_damaged', $model, $field);
+			}
+			$value = self::int($value);
+		}
+		if ($value < 0 || $value > self::MAX_COUNT) {
+			throw new InvalidValueException('bayesian_model_damaged', $model, $field);
+		}
+		return $value;
+	}
+
+	/**
+	 * Returns the value as a map of string keys to counts, checking each with {@see count()}; a
+	 * non-array is an empty map.
+	 * @param mixed $value The raw value.
+	 * @param string $model The model name, for the message.
+	 * @param string $field What the counts are of, for the message.
+	 * @throws InvalidValueException When a number cannot be a count.
+	 * @return array<string, int> The map.
+	 */
+	public static function countMap($value, string $model, string $field): array
+	{
+		$out = [];
+		foreach (self::map($value) as $key => $item) {
+			$out[$key] = self::count($item, $model, $field);
+		}
+		return $out;
 	}
 
 	/**
@@ -79,7 +127,10 @@ final class Payload
 		if (is_string($value)) {
 			return $value;
 		}
-		if (is_int($value) || is_float($value) || is_bool($value)) {
+		if (is_float($value)) {
+			return self::formatFloat($value);
+		}
+		if (is_int($value) || is_bool($value)) {
 			return (string) $value;
 		}
 		return $default;
@@ -94,11 +145,15 @@ final class Payload
 	 */
 	public static function bool($value, bool $default = false): bool
 	{
+		if (is_float($value)) {
+			// Not a cast, about which PHP 8.5 warns for NAN.
+			return $value !== 0.0;
+		}
 		return is_scalar($value) ? (bool) $value : $default;
 	}
 
 	/**
-	 * Formats a float for an error message, naming `NAN`, `INF` and `-INF` rather than
+	 * Formats a float, naming `NAN`, `INF` and `-INF` rather than
 	 * coercing them (which PHP 8.5 warns about).
 	 * @param float $value The value.
 	 * @return string The text.
@@ -186,6 +241,74 @@ final class Payload
 			}
 		}
 		return $out;
+	}
+
+	/**
+	 * Brings the stored metadata of a per-token model up to date with a training write.
+	 *
+	 * A training write owns only what it changes: the order of the categories and the histogram
+	 * families.  Everything else — the tokenizer, alpha, the calibration, the extra state —
+	 * stays as stored, because the process training may have loaded the model before another one
+	 * changed them.  They are written by a save.
+	 * @param ?array<string, mixed> $stored The metadata as stored; null when the model is not
+	 * there, in which case training a document creates it from the writer's metadata.
+	 * @param array<string, mixed> $meta The metadata of the process that trains.
+	 * @param array<string, bool> $trained The categories written to that have documents
+	 * afterwards, and whether each had none before.
+	 * @return ?array<string, mixed> The metadata to store, or null when it needs no change.
+	 */
+	public static function mergeTokenMeta(?array $stored, array $meta, array $trained): ?array
+	{
+		if ($meta === [] || ($stored === null && $trained === [])) {
+			return null;
+		}
+		$created = $stored === null;
+		// The writer may name the categories of a model that has been deleted since.
+		$stored ??= ['categoryOrder' => [], 'aggregates' => []] + $meta;
+		$merged = $stored;
+		$order = self::stringList($stored['categoryOrder'] ?? null);
+		foreach ($trained as $category => $wasEmpty) {
+			$category = (string) $category;
+			$known = in_array($category, $order, true);
+			if ($known && !$wasEmpty) {
+				continue;
+			}
+			// A category that lost every document starts again as the last one, as it does in a
+			// resident vocabulary.
+			$order = array_values(array_filter($order, static fn (string $name): bool => $name !== $category));
+			$order[] = $category;
+		}
+		if ($order !== self::stringList($stored['categoryOrder'] ?? null)) {
+			$merged['categoryOrder'] = $order;
+		}
+		$families = TokenHistogram::families($stored['histograms'] ?? null);
+		$wanted = TokenHistogram::families(array_merge($families, TokenHistogram::families($meta['histograms'] ?? null)));
+		if ($wanted !== $families) {
+			$merged['histograms'] = $wanted;
+		}
+		if (($stored['aggregates'] ?? []) !== []) {
+			// Computed at the last full save, so stale from this write on.
+			$merged['aggregates'] = [];
+		}
+		return $merged === $stored && !$created ? null : $merged;
+	}
+
+	/**
+	 * Replaces the settings in the stored metadata of a per-token model — the tokenizer, alpha,
+	 * the calibration, the extra state — and keeps what the storage maintains with the counts.
+	 * @param array<string, mixed> $stored The metadata as stored.
+	 * @param array<string, mixed> $meta The metadata holding the new settings.
+	 * @return array<string, mixed> The metadata to store.
+	 */
+	public static function mergeTokenSettings(array $stored, array $meta): array
+	{
+		foreach (['categoryOrder', 'histograms', 'histogramMode', 'aggregates', 'layoutVersion'] as $key) {
+			unset($meta[$key]);
+			if (array_key_exists($key, $stored)) {
+				$meta[$key] = $stored[$key];
+			}
+		}
+		return $meta;
 	}
 
 	/**

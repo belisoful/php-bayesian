@@ -80,4 +80,20 @@ class PayloadTest extends TestCase
 			self::assertSame('bayesian_storage_encode_failed', $e->getErrorCode());
 		}
 	}
+
+	public function testNumbersOutOfRangeDoNotWrapAround()
+	{
+		self::assertSame(3, Payload::int(1e30, 3));
+		self::assertSame(3, Payload::int(NAN, 3));
+		self::assertSame(3, Payload::int('1e30', 3));
+		self::assertSame(5, Payload::count('5', 'm', 'token counts'));
+		foreach ([-1, 1e30, PHP_INT_MAX] as $value) {
+			try {
+				Payload::count($value, 'm', 'token counts');
+				self::fail('expected exception');
+			} catch (InvalidValueException $e) {
+				self::assertSame('bayesian_model_damaged', $e->getErrorCode());
+			}
+		}
+	}
 }

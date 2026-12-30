@@ -83,16 +83,18 @@ class TokenizerFactoryTest extends TestCase
 		}
 	}
 
-	public function testRestoreReusesCurrentWhenClassMatches()
+	public function testRestoreConfiguresACopyOfTheCurrentTokenizer()
 	{
 		$current = new WordTokenizer();
 		$restored = TokenizerFactory::restore(
 			['class' => WordTokenizer::class, 'config' => ['minLength' => 4, 'stopWords' => ['foo']]],
 			$current
 		);
-		self::assertSame($current, $restored);
-		self::assertSame(4, $current->getMinLength());
-		self::assertSame(['foo'], $current->getStopWords());
+		self::assertNotSame($current, $restored);
+		self::assertInstanceOf(WordTokenizer::class, $restored);
+		self::assertSame(4, $restored->getMinLength());
+		self::assertSame(['foo'], $restored->getStopWords());
+		self::assertSame(2, $current->getMinLength());
 	}
 
 	public function testRestoreReplacesCurrentWhenClassDiffers()

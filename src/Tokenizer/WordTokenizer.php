@@ -11,6 +11,7 @@
 namespace Belisoful\Bayesian\Tokenizer;
 
 use Belisoful\Bayesian\Exception\InvalidValueException;
+use Belisoful\Bayesian\Payload;
 
 /**
  * WordTokenizer class.
@@ -38,11 +39,14 @@ class WordTokenizer implements TokenizerInterface
 	/** @var ?array<string, true> Lowercased stop words; null disables the filter. */
 	private ?array $stopWords = null;
 
-	/** @var string The Unicode-letters-and-digits pattern used to split the text. */
-	private string $pattern = '/[\p{L}\p{N}]+/u';
+	/** The default pattern: runs of Unicode letters and digits. */
+	public const DEFAULT_PATTERN = '/[\p{L}\p{N}]+/u';
+
+	/** @var string The pattern used to split the text. */
+	private string $pattern = self::DEFAULT_PATTERN;
 
 	/**
-	 * Tokenizes text.  Invalid UTF-8 byte sequences are replaced by U+FFFD before matching
+	 * Tokenizes text.  Invalid UTF-8 byte sequences are replaced before matching
 	 * (see {@see TokenizerFactory::scrubText()}) so a stray byte cannot empty the
 	 * whole feature vector.
 	 * @param string $text The text to tokenize.
@@ -59,7 +63,7 @@ class WordTokenizer implements TokenizerInterface
 		$minLength = $this->minLength;
 		$stopWords = $this->stopWords;
 		foreach ($matches[0] as $token) {
-			if (mb_strlen($token) < $minLength) {
+			if (mb_strlen($token, 'UTF-8') < $minLength) {
 				continue;
 			}
 			if ($stopWords !== null && isset($stopWords[$token])) {
@@ -112,8 +116,9 @@ class WordTokenizer implements TokenizerInterface
 			return;
 		}
 		$map = [];
-		foreach ($value as $word) {
-			$map[(string) mb_strtolower($word)] = true;
+		// A saved model may hold anything here; what is not a word is not a stop word.
+		foreach (Payload::stringList($value) as $word) {
+			$map[mb_strtolower($word, 'UTF-8')] = true;
 		}
 		$this->stopWords = $map;
 	}

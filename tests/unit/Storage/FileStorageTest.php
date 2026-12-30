@@ -335,4 +335,20 @@ class FileStorageTest extends TestCase
 		self::assertSame(0o640, fileperms($this->dir . '/private/m.json') & 0o777, 'a re-save applies the current mode');
 		chmod($this->dir . '/private', 0o755);
 	}
+
+	public function testListReadsADirectoryWhoseNameIsAPattern()
+	{
+		$storage = new FileStorage();
+		$storage->setDirectory($this->dir . '/app[1]');
+		foreach (['b', '10', '9', 'C'] as $name) {
+			$storage->save($name, ['a' => 1]);
+		}
+		file_put_contents($this->dir . '/app[1]/.hidden.json', '{}');
+		self::assertSame(['10', '9', 'C', 'b'], $storage->list());
+		foreach ($storage->list() as $name) {
+			$storage->delete($name);
+		}
+		unlink($this->dir . '/app[1]/.hidden.json');
+		rmdir($this->dir . '/app[1]');
+	}
 }

@@ -478,7 +478,7 @@ class NaiveBayesClassifierTest extends TestCase
 		}
 	}
 
-	public function testLoadReconfiguresExistingTokenizerOfSameClassInPlace()
+	public function testLoadLeavesATokenizerSharedWithOthersAlone()
 	{
 		$storage = new MemoryStorage();
 		$classifier = new NaiveBayesClassifier();
@@ -496,9 +496,11 @@ class NaiveBayesClassifierTest extends TestCase
 		self::assertSame(2, $original->getMinLength());
 		$restored->setStorage($storage);
 		$restored->load('word');
-		self::assertSame($original, $restored->getTokenizer(), 'the existing tokenizer object is kept');
-		self::assertSame(4, $original->getMinLength());
-		self::assertSame(['the'], $original->getStopWords());
+		$tokenizer = $restored->getTokenizer();
+		self::assertInstanceOf(WordTokenizer::class, $tokenizer);
+		self::assertSame(4, $tokenizer->getMinLength());
+		self::assertSame(['the'], $tokenizer->getStopWords());
+		self::assertSame(2, $original->getMinLength(), 'another classifier may be using it');
 	}
 
 	public function testLoadRejectsPayloadOfDifferentKind()

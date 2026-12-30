@@ -21,11 +21,11 @@ use Belisoful\Bayesian\Exception\InvalidValueException;
  * - {@see export()} / {@see restore()} turn an {@see TokenizerInterface} into a JSON-safe
  *   `['class' => FQN, 'config' => [...]]` state and back.  Restoring only ever instantiates a
  *   class that exists and implements {@see TokenizerInterface} — a stored payload cannot make
- *   the loader construct an arbitrary class.  {@see restore()} prefers to re-configure an
- *   existing instance of the same class (so a tokenizer the application injected keeps its
- *   identity), and falls back to constructing a fresh one.
+ *   the loader construct an arbitrary class.  {@see restore()} prefers to configure a copy of an
+ *   existing instance of the same class (so what the application set up beyond the saved
+ *   settings is kept), and falls back to constructing a fresh one.
  * - {@see scrubText()} normalizes input to valid UTF-8 before it reaches a `/u` regex or the
- *   `mb_*` functions.  Invalid byte sequences are replaced by U+FFFD; without this, a single
+ *   `mb_*` functions.  Invalid byte sequences are replaced; without this, a single
  *   bad byte makes `preg_match_all` fail and silently turns a whole document into an empty
  *   feature vector.
  * - {@see assertPattern()} / {@see checkPregError()} turn regex configuration and matching
@@ -68,12 +68,14 @@ final class TokenizerFactory
 	/**
 	 * Recreates a tokenizer from a state array produced by {@see export()}.
 	 *
-	 * When `$current` is an instance of the stored class, its configuration is updated in
-	 * place and it is returned.  Otherwise a new instance is constructed.  Returns null when
+	 * When `$current` is an instance of the stored class, a copy of it is configured and
+	 * returned; `$current` itself is never changed, so another classifier may be using it.
+	 * Otherwise a new instance is constructed.  Returns null when
 	 * the state has no usable class name (the caller keeps its current tokenizer).
 	 * @param array<string, mixed> $state The state.
-	 * @param ?TokenizerInterface $current The tokenizer to reuse when its class matches.
-	 * @throws InvalidValueException When the stored class does not exist or is not a tokenizer.
+	 * @param ?TokenizerInterface $current The tokenizer to copy when its class matches.
+	 * @throws InvalidValueException When the stored class does not exist, is not a tokenizer,
+	 * or cannot be constructed without arguments.
 	 * @return ?TokenizerInterface The restored tokenizer, or null when the state names no class.
 	 */
 	public static function restore(array $state, ?TokenizerInterface $current = null): ?TokenizerInterface
@@ -90,8 +92,13 @@ final class TokenizerFactory
 		$config = $state['config'] ?? [];
 		$config = is_array($config) ? $config : [];
 		if ($current !== null && $current::class === $class) {
-			$current->importConfig($config);
-			return $current;
+			$copy = clone $current;
+			$copy->importConfig($config);
+			return $copy;
+		}
+		$reflection = new \ReflectionClass($class);
+		if (!$reflection->isInstantiable() || ($reflection->getConstructor()?->getNumberOfRequiredParameters() ?? 0) > 0) {
+			throw new InvalidValueException('bayesian_tokenizer_class_invalid', $class);
 		}
 		/** @var TokenizerInterface $tokenizer */
 		$tokenizer = new $class();
@@ -100,8 +107,9 @@ final class TokenizerFactory
 	}
 
 	/**
-	 * Replaces invalid UTF-8 byte sequences with U+FFFD so the text is safe for `/u` regexes
-	 * and `mb_*` functions.  Valid text is returned unchanged.
+	 * Replaces invalid UTF-8 byte sequences with PHP's substitute character — `?` unless
+	 * `mb_substitute_character()` set another — so the text is safe for `/u` regexes and `mb_*`
+	 * functions.  Valid text is returned unchanged.
 	 * @param string $text The text.
 	 * @return string The scrubbed text.
 	 */

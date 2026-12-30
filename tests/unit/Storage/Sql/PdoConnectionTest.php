@@ -62,7 +62,7 @@ class PdoConnectionTest extends TestCase
 			self::fail('expected exception');
 		} catch (ConfigurationException $e) {
 			self::assertSame('bayesian_storage_pdo_connect_failed', $e->getErrorCode());
-			self::assertInstanceOf(\PDOException::class, $e->getPrevious());
+			self::assertNull($e->getPrevious(), 'its trace would hold the DSN');
 		}
 	}
 
@@ -131,5 +131,19 @@ class PdoConnectionTest extends TestCase
 			self::assertFalse($connection->inTransaction());
 		}
 		self::assertTrue($pdo->inTransaction(), "the application's transaction is left alone");
+	}
+
+	public function testCredentialsAreNotShown(): void
+	{
+		$connection = new PdoConnection('mysql:host=127.0.0.1;port=1;password=dsnsecret', 'user', 'argsecret');
+		self::assertStringNotContainsString('secret', print_r($connection, true));
+		self::assertStringContainsString('mysql', print_r($connection, true));
+	}
+
+	public function testColumnNamesDoNotFollowTheCaseOfThePdo(): void
+	{
+		$pdo = new \PDO('sqlite::memory:');
+		$pdo->setAttribute(\PDO::ATTR_CASE, \PDO::CASE_UPPER);
+		self::assertSame([['a' => 1]], (new PdoConnection($pdo))->query('SELECT 1 AS a'));
 	}
 }

@@ -77,6 +77,15 @@ class NaiveBayesClassifier implements ClassifierInterface
 	 */
 	public const FORMAT_VERSION = 2;
 
+	/** The default of {@see setMaxDocumentBytes() MaxDocumentBytes}: 1 MiB, whose n-grams take about 210 MB of memory. */
+	public const DEFAULT_MAX_DOCUMENT_BYTES = 1 << 20;
+
+	/** The default of {@see setMaxDocumentTokens() MaxDocumentTokens}. */
+	public const DEFAULT_MAX_DOCUMENT_TOKENS = 10000;
+
+	/** The largest smoothing constant; beyond it every score is lost to rounding. */
+	public const MAX_ALPHA = 1e12;
+
 	/** @var ?string The model identifier (used as the storage key when persisted). */
 	private ?string $name = null;
 
@@ -107,6 +116,15 @@ class NaiveBayesClassifier implements ClassifierInterface
 	 */
 	private array $extra = [];
 
+	/** @var int The most bytes of text one document may have; 0 for no limit. */
+	private int $maxDocumentBytes = self::DEFAULT_MAX_DOCUMENT_BYTES;
+
+	/** @var int The most distinct tokens one document may have; 0 for no limit. */
+	private int $maxDocumentTokens = self::DEFAULT_MAX_DOCUMENT_TOKENS;
+
+	/** @var ?array{0: string[], 1: array<string, int>} The document being scored and its counts, shared by the categories. */
+	private ?array $aggregated = null;
+
 	/**
 	 * Initializes the classifier with a default {@see WordTokenizer}.
 	 */
@@ -135,24 +153,112 @@ class NaiveBayesClassifier implements ClassifierInterface
 	 * Adds one document to a category.
 	 * @param string $category The category name.
 	 * @param string|string[] $document The document.
-	 * @throws InvalidValueException When the category name is empty.
+	 * @throws InvalidValueException When the category name is empty or invalid, or the
+	 * document is too large or holds a token that cannot be used.
 	 */
 	public function trainOne(string $category, $document): void
 	{
-		if ($category === '') {
-			throw new InvalidValueException('bayesian_category_required');
-		}
-		$tokens = is_array($document) ? array_values($document) : $this->tokenizer->tokenize($document);
+		$this->trainInto([$category], $document);
+	}
+
+	/**
+	 * Adds one document to each of several categories, as a {@see \Belisoful\Bayesian\Tagger}
+	 * does with its labels: to all of them or, when anything fails, to none.
+	 * @param string[] $categories The category names; a repeated one counts once.
+	 * @param string|string[] $document The document.
+	 * @throws InvalidValueException When a category name is empty or invalid, or the document
+	 * is too large or holds a token that cannot be used.
+	 */
+	public function trainInto(array $categories, $document): void
+	{
+		$categories = $this->assertCategories($categories);
+		$tokens = $this->tokenize($document);
 		$vocabulary = $this->vocabulary;
 		if ($vocabulary instanceof LazyVocabulary) {
 			// Storage-backed: write this document's deltas rather than accumulating a whole
 			// model in the process.  The cost is the document, not the model.
-			$vocabulary->applyDocument($category, $tokens, $this->exportTokenMeta());
+			$vocabulary->applyDocument($categories, $tokens, $this->exportTokenMeta());
 			$this->onTrainingChanged();
 			return;
 		}
-		$vocabulary->addDocument($category, $tokens);
+		if ($this->tokenStorage() === null && !mb_check_encoding($tokens, 'UTF-8')) {
+			// The model is saved as JSON, which cannot hold it: refusing the document now
+			// loses one document, refusing the save later loses the model.
+			throw new InvalidValueException('bayesian_document_token_invalid', 'it is not valid UTF-8');
+		}
+		foreach ($categories as $category) {
+			$vocabulary->addDocument($category, $tokens);
+		}
 		$this->onTrainingChanged();
+	}
+
+	/**
+	 * Checks a list of category names.
+	 * @param string[] $categories The names.
+	 * @throws InvalidValueException When one is empty, not UTF-8, or contains a null byte.
+	 * @return string[] The distinct names, in order.
+	 */
+	private function assertCategories(array $categories): array
+	{
+		$out = [];
+		foreach ($categories as $category) {
+			$category = (string) $category;
+			if ($category === '') {
+				throw new InvalidValueException('bayesian_category_required');
+			}
+			if (str_contains($category, "\0") || !mb_check_encoding($category, 'UTF-8')) {
+				throw new InvalidValueException('bayesian_category_invalid', TokenizerFactory::scrubText($category));
+			}
+			if (!in_array($category, $out, true)) {
+				$out[] = $category;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Returns the tokens of a document as training and scoring see them, within the limits of
+	 * {@see setMaxDocumentBytes()} and {@see setMaxDocumentTokens()}.
+	 * @param string|string[] $document The document: text, or a list of tokens.
+	 * @throws InvalidValueException When the document is too large or an element of the list
+	 * is not a string.
+	 * @return string[] The tokens, in order.
+	 */
+	public function tokenize($document): array
+	{
+		if (is_array($document)) {
+			$tokens = [];
+			foreach (Payload::list($document) as $token) {
+				if (!is_scalar($token) && !($token instanceof \Stringable)) {
+					throw new InvalidValueException('bayesian_document_token_invalid', 'it is of type ' . get_debug_type($token));
+				}
+				$tokens[] = (string) $token;
+			}
+		} else {
+			$document = (string) $document;
+			if ($this->maxDocumentBytes > 0 && strlen($document) > $this->maxDocumentBytes) {
+				throw new InvalidValueException('bayesian_document_too_large', (string) strlen($document), 'bytes', (string) $this->maxDocumentBytes);
+			}
+			$tokens = $this->tokenizer->tokenize($document);
+		}
+		if ($this->maxDocumentTokens > 0 && count($tokens) > $this->maxDocumentTokens) {
+			// Counted by sorting, not with array keys: a text can be written so that all its
+			// words share a hash, and the count would then take the time the limit is to save.
+			$sorted = $tokens;
+			sort($sorted, SORT_STRING);
+			$distinct = 0;
+			$previous = null;
+			foreach ($sorted as $token) {
+				if ($token !== $previous) {
+					$distinct++;
+					$previous = $token;
+				}
+			}
+			if ($distinct > $this->maxDocumentTokens) {
+				throw new InvalidValueException('bayesian_document_too_large', (string) $distinct, 'distinct tokens', (string) $this->maxDocumentTokens);
+			}
+		}
+		return $tokens;
 	}
 
 	/**
@@ -179,21 +285,35 @@ class NaiveBayesClassifier implements ClassifierInterface
 	 * the clamped counts.
 	 * @param string $category The category name.
 	 * @param string|string[] $document The document.
-	 * @throws InvalidValueException When the category name is empty.
+	 * @throws InvalidValueException When the category name is empty or invalid, or the
+	 * document is too large or holds a token that cannot be used.
 	 */
 	public function untrainOne(string $category, $document): void
 	{
-		if ($category === '') {
-			throw new InvalidValueException('bayesian_category_required');
-		}
-		$tokens = is_array($document) ? array_values($document) : $this->tokenizer->tokenize($document);
+		$this->untrainFrom([$category], $document);
+	}
+
+	/**
+	 * Withdraws one document from each of several categories, reversing {@see trainInto()}:
+	 * from all of them or, when anything fails, from none.
+	 * @param string[] $categories The category names; a repeated one counts once.
+	 * @param string|string[] $document The document.
+	 * @throws InvalidValueException When a category name is empty or invalid, or the document
+	 * is too large or holds a token that cannot be used.
+	 */
+	public function untrainFrom(array $categories, $document): void
+	{
+		$categories = $this->assertCategories($categories);
+		$tokens = $this->tokenize($document);
 		$vocabulary = $this->vocabulary;
 		if ($vocabulary instanceof LazyVocabulary) {
-			$vocabulary->withdrawDocument($category, $tokens, $this->exportTokenMeta());
+			$vocabulary->withdrawDocument($categories, $tokens, $this->exportTokenMeta());
 			$this->onTrainingChanged();
 			return;
 		}
-		$vocabulary->removeDocument($category, $tokens);
+		foreach ($categories as $category) {
+			$vocabulary->removeDocument($category, $tokens);
+		}
 		$this->onTrainingChanged();
 	}
 
@@ -259,8 +379,11 @@ class NaiveBayesClassifier implements ClassifierInterface
 	 */
 	public function logScores($document): array
 	{
-		$tokens = is_array($document) ? array_values($document) : $this->tokenizer->tokenize($document);
-		return $this->scoreTokens($tokens);
+		try {
+			return $this->scoreTokens($this->tokenize($document));
+		} finally {
+			$this->aggregated = null;
+		}
 	}
 
 	/**
@@ -426,16 +549,24 @@ class NaiveBayesClassifier implements ClassifierInterface
 	}
 
 	/**
-	 * Aggregates a token sequence into a (token => count) map.
-	 * @param string[] $tokens The tokens.
+	 * Aggregates a token sequence into a (token => count) map of the tokens the vocabulary
+	 * has.  The others carry no evidence, and a document can be written so that its words
+	 * share a hash: left out, they never meet in one array.
+	 * @param string[] $tokens The tokens, prefetched.
 	 * @return array<string, int> The counts.
 	 */
 	protected function aggregate(array $tokens): array
 	{
+		if ($this->aggregated !== null && $this->aggregated[0] === $tokens) {
+			return $this->aggregated[1];
+		}
 		$counts = [];
 		foreach ($tokens as $token) {
-			$counts[$token] = ($counts[$token] ?? 0) + 1;
+			if ($this->vocabulary->hasToken($token)) {
+				$counts[$token] = ($counts[$token] ?? 0) + 1;
+			}
 		}
+		$this->aggregated = [$tokens, $counts];
 		return $counts;
 	}
 
@@ -452,7 +583,12 @@ class NaiveBayesClassifier implements ClassifierInterface
 
 	/**
 	 * Persists the trained state under the configured name.  Requires a storage backend.
-	 * @throws ConfigurationException When name or storage is unset.
+	 *
+	 * A classifier that loaded a per-token model and still has its name and storage saves the
+	 * settings only — alpha, the tokenizer, the calibration, the extra state: its training is
+	 * in the storage already, along with that of every other process.
+	 * @throws ConfigurationException When name or storage is unset, or the per-token model
+	 * this classifier loaded has been deleted.
 	 */
 	public function save(): void
 	{
@@ -498,8 +634,9 @@ class NaiveBayesClassifier implements ClassifierInterface
 	 *
 	 * The vocabulary must be resident for this — the statistics are being written out, which
 	 * means reading all of them.  A classifier that loaded a model lazily has no whole model to
-	 * write back; train against a resident vocabulary and save from there.
-	 * @throws ConfigurationException When the classifier has no name.
+	 * write under another name or into another storage; under its own it writes the settings.
+	 * @throws ConfigurationException When the classifier has no name, or the model it loaded
+	 * has been deleted.
 	 * @throws InvalidOperationException When the vocabulary cannot be enumerated.
 	 */
 	protected function saveTokenModel(): void
@@ -511,6 +648,12 @@ class NaiveBayesClassifier implements ClassifierInterface
 		$storage = $this->tokenStorage();
 		if ($storage === null) {
 			throw new InvalidOperationException('bayesian_storage_token_mode_required');
+		}
+		if ($this->vocabulary instanceof LazyVocabulary && $this->vocabulary->getIsStoredIn($storage, $modelName)) {
+			if (!$storage->saveTokenMeta($modelName, $this->exportTokenMeta())) {
+				throw new ConfigurationException('bayesian_classifier_model_missing', $modelName);
+			}
+			return;
 		}
 		if (!$this->vocabulary->getSupportsFullScan()) {
 			throw new InvalidOperationException('bayesian_vocabulary_full_scan_unavailable', (string) $this->name);
@@ -544,7 +687,7 @@ class NaiveBayesClassifier implements ClassifierInterface
 		// Built directly rather than by stripping exportState(): that walks every category's
 		// token maps, which is exactly what a storage-backed vocabulary cannot produce — and
 		// this method has to work while training one incrementally.
-		return [
+		$meta = [
 			'formatVersion' => self::FORMAT_VERSION,
 			'kind' => $this->getKind(),
 			'name' => $this->name,
@@ -552,12 +695,6 @@ class NaiveBayesClassifier implements ClassifierInterface
 			'useTfidf' => $this->useTfidf,
 			'spamCategory' => $this->spamCategory,
 			'tokenizer' => $this->exportTokenizer(),
-			'totalDocuments' => $this->vocabulary->getTotalDocuments(),
-			'vocabularySize' => $this->vocabulary->getVocabularySize(),
-			// The categories come back from a table, which has no inherent order; carrying the
-			// order here keeps score() returning its keys in the order the categories were
-			// first trained, as a resident model does.
-			'categoryOrder' => array_map('strval', $this->vocabulary->getCategoryNames()),
 			'tokenMode' => true,
 			// The histogram families the storage keeps current for this model, so the
 			// aggregates that span the vocabulary can be computed without walking it.
@@ -566,12 +703,23 @@ class NaiveBayesClassifier implements ClassifierInterface
 			'calibration' => $this->calibration?->export(),
 			'extra' => $this->extra,
 		];
+		if ($this->vocabulary->getSupportsFullScan()) {
+			$meta['totalDocuments'] = $this->vocabulary->getTotalDocuments();
+			$meta['vocabularySize'] = $this->vocabulary->getVocabularySize();
+			// The categories come back from a table, which has no inherent order; carrying the
+			// order here keeps score() returning its keys in the order the categories were
+			// first trained, as a resident model does.  The storage keeps it from then on.
+			$meta['categoryOrder'] = array_map('strval', $this->vocabulary->getCategoryNames());
+		}
+		return $meta;
 	}
 
 	/**
-	 * Loads a previously-saved trained state by name.  Requires a storage backend.
+	 * Loads a previously-saved trained state by name.  Requires a storage backend.  When the
+	 * load fails the classifier keeps the state it had.
 	 * @param string $name The model name.
 	 * @throws ConfigurationException When storage is unset or the model is unknown.
+	 * @throws InvalidValueException When the saved model cannot be used.
 	 */
 	public function load(string $name): void
 	{
@@ -619,19 +767,8 @@ class NaiveBayesClassifier implements ClassifierInterface
 		}
 		$vocabulary = new LazyVocabulary($storage, $name);
 		$vocabulary->initialize($meta, $storage->loadTokenCategories($name));
-		$this->vocabulary = $vocabulary;
-
-		$alpha = Payload::float($meta['alpha'] ?? null, 1.0);
-		$this->alpha = $alpha > 0.0 ? $alpha : 1.0;
-		$this->useTfidf = Payload::bool($meta['useTfidf'] ?? null, true);
-		$this->spamCategory = Payload::string($meta['spamCategory'] ?? null, 'spam');
-		$tokenizer = $meta['tokenizer'] ?? null;
-		if (is_array($tokenizer)) {
-			$this->importTokenizer(Payload::map($tokenizer));
-		}
-		$this->onTrainingChanged();
+		$this->replaceState($vocabulary, $meta);
 		$this->importAggregates(Payload::map($meta['aggregates'] ?? null));
-		$this->importCalibrationAndExtra($meta);
 		$this->name = $name;
 	}
 
@@ -781,7 +918,8 @@ class NaiveBayesClassifier implements ClassifierInterface
 	 */
 	protected function importState(array $payload, ?string $name = null): void
 	{
-		$this->assertFormatVersion($payload, $name ?? Payload::string($payload['name'] ?? null, $this->name ?? ''));
+		$name ??= Payload::string($payload['name'] ?? null, $this->name ?? '');
+		$this->assertFormatVersion($payload, $name);
 		$kind = $payload['kind'] ?? null;
 		if (is_string($kind) && $kind !== '' && !in_array($kind, $this->getCompatibleKinds(), true)) {
 			throw new InvalidValueException('bayesian_classifier_kind_mismatch', $kind, $this->getKind());
@@ -798,45 +936,55 @@ class NaiveBayesClassifier implements ClassifierInterface
 			$row = Payload::map($row);
 			$cat = new Category(Payload::string($row['name'] ?? null));
 			$cat->setStats(
-				Payload::int($row['documentCount'] ?? null),
-				Payload::intMap($row['tokenCounts'] ?? null),
-				Payload::intMap($row['tokenDocumentCounts'] ?? null),
-				Payload::int($row['totalTokens'] ?? null)
+				Payload::count($row['documentCount'] ?? null, $name, 'document counts'),
+				Payload::countMap($row['tokenCounts'] ?? null, $name, 'token counts'),
+				Payload::countMap($row['tokenDocumentCounts'] ?? null, $name, 'token document counts'),
+				Payload::count($row['totalTokens'] ?? null, $name, 'token totals')
 			);
 			$categories[] = $cat;
 		}
-		$this->vocabulary->setStats(
+		$vocabulary = new Vocabulary();
+		$vocabulary->setStats(
 			$categories,
-			Payload::intMap($payload['documentFrequency'] ?? null),
-			Payload::int($payload['totalDocuments'] ?? null)
+			Payload::countMap($payload['documentFrequency'] ?? null, $name, 'document frequencies'),
+			Payload::count($payload['totalDocuments'] ?? null, $name, 'document total')
 		);
-		$alpha = Payload::float($payload['alpha'] ?? null, 1.0);
-		$this->alpha = $alpha > 0.0 ? $alpha : 1.0;
-		$this->useTfidf = Payload::bool($payload['useTfidf'] ?? null, true);
-		$this->spamCategory = Payload::string($payload['spamCategory'] ?? null, 'spam');
-		$tokenizer = $payload['tokenizer'] ?? null;
-		if (is_array($tokenizer)) {
-			$this->importTokenizer(Payload::map($tokenizer));
-		}
-		$this->importCalibrationAndExtra($payload);
-		$this->onTrainingChanged();
+		$this->replaceState($vocabulary, $payload);
 	}
 
 	/**
-	 * Restores the calibration and the extra state a payload or per-token metadata carries;
-	 * a payload without them (prado-bayesian 0.1.0, or never calibrated) leaves both empty.
-	 * @param array<string, mixed> $payload The payload or metadata.
+	 * Replaces the state of the classifier with a loaded model's: everything that can be
+	 * refused is made first and assigned afterwards, so a refused model changes nothing.  The
+	 * calibration and the extra state are empty for a model without them (prado-bayesian 0.1.0,
+	 * or never calibrated).
+	 * @param VocabularyInterface $vocabulary The model's vocabulary.
+	 * @param array<string, mixed> $payload The payload or per-token metadata.
+	 * @throws InvalidValueException When the settings cannot be used.
 	 */
-	private function importCalibrationAndExtra(array $payload): void
+	private function replaceState(VocabularyInterface $vocabulary, array $payload): void
 	{
+		$alpha = Payload::float($payload['alpha'] ?? null, 1.0);
+		if ($alpha > self::MAX_ALPHA) {
+			throw new InvalidValueException('bayesian_alpha_invalid', Payload::formatFloat($alpha));
+		}
+		$tokenizer = $payload['tokenizer'] ?? null;
+		$tokenizer = is_array($tokenizer) ? $this->restoreTokenizer(Payload::map($tokenizer)) : $this->tokenizer;
 		$calibration = $payload['calibration'] ?? null;
-		$this->calibration = is_array($calibration) ? TemperatureScaling::import(Payload::map($calibration)) : null;
+		$calibration = is_array($calibration) ? TemperatureScaling::import(Payload::map($calibration)) : null;
+
+		$this->vocabulary = $vocabulary;
+		$this->alpha = $alpha > 0.0 ? $alpha : 1.0;
+		$this->useTfidf = Payload::bool($payload['useTfidf'] ?? null, true);
+		$this->spamCategory = Payload::string($payload['spamCategory'] ?? null, 'spam');
+		$this->tokenizer = $tokenizer;
+		$this->calibration = $calibration;
 		$this->extra = [];
 		foreach (Payload::map($payload['extra'] ?? null) as $owner => $state) {
 			if (is_array($state)) {
 				$this->extra[$owner] = Payload::map($state);
 			}
 		}
+		$this->onTrainingChanged();
 	}
 
 	/**
@@ -850,19 +998,16 @@ class NaiveBayesClassifier implements ClassifierInterface
 	}
 
 	/**
-	 * Restores the tokenizer from a saved-state entry via {@see TokenizerFactory::restore()}.
-	 * When the current tokenizer is of the stored class it is re-configured in place; otherwise
-	 * a new instance of the stored class replaces it.  A state without a class name keeps the
-	 * current tokenizer (legacy payloads).
+	 * Makes the tokenizer of a saved-state entry via {@see TokenizerFactory::restore()}: a copy
+	 * of the current one with the saved settings when it is of the stored class, otherwise a new
+	 * instance.  A state without a class name keeps the current tokenizer (legacy payloads).
 	 * @param array<string, mixed> $state The tokenizer state.
 	 * @throws InvalidValueException When the stored class is not a tokenizer.
+	 * @return TokenizerInterface The tokenizer.
 	 */
-	protected function importTokenizer(array $state): void
+	protected function restoreTokenizer(array $state): TokenizerInterface
 	{
-		$restored = TokenizerFactory::restore($state, $this->tokenizer);
-		if ($restored !== null) {
-			$this->tokenizer = $restored;
-		}
+		return TokenizerFactory::restore($state, $this->tokenizer) ?? $this->tokenizer;
 	}
 
 	/**
@@ -903,6 +1048,49 @@ class NaiveBayesClassifier implements ClassifierInterface
 	public function setTokenizer(TokenizerInterface $value): void
 	{
 		$this->tokenizer = $value;
+	}
+
+	/**
+	 * Returns the most bytes of text one document may have; 0 for no limit.
+	 * @return int The limit.
+	 */
+	public function getMaxDocumentBytes(): int
+	{
+		return $this->maxDocumentBytes;
+	}
+
+	/**
+	 * Sets the most bytes of text one document may have, for training and scoring alike.  A
+	 * longer one is refused with `bayesian_document_too_large`: tokenizing text takes up to
+	 * thirty times its size in memory, and running out ends the process.  The limit belongs to
+	 * this object and is not saved with the model.
+	 * @param int $value The limit; values below 1 mean no limit.
+	 */
+	public function setMaxDocumentBytes(int $value): void
+	{
+		$this->maxDocumentBytes = max(0, $value);
+	}
+
+	/**
+	 * Returns the most distinct tokens one document may have; 0 for no limit.
+	 * @return int The limit.
+	 */
+	public function getMaxDocumentTokens(): int
+	{
+		return $this->maxDocumentTokens;
+	}
+
+	/**
+	 * Sets the most distinct tokens one document may have, for training and scoring alike.  A
+	 * document with more is refused with `bayesian_document_too_large`.  The limit bounds the
+	 * time a text can take whose words were chosen to collide in PHP's hash tables, which
+	 * grows with the square of their number.  It belongs to this object and is not saved with
+	 * the model.
+	 * @param int $value The limit; values below 1 mean no limit.
+	 */
+	public function setMaxDocumentTokens(int $value): void
+	{
+		$this->maxDocumentTokens = max(0, $value);
 	}
 
 	/**
@@ -978,11 +1166,11 @@ class NaiveBayesClassifier implements ClassifierInterface
 	 * Sets the Laplace smoothing constant.  It must be positive: with zero or negative alpha
 	 * the smoothed probabilities are 0, negative, or undefined and every score degenerates.
 	 * @param float $value The Laplace smoothing constant (> 0).
-	 * @throws InvalidValueException When the value is not positive or not finite.
+	 * @throws InvalidValueException When the value is not positive, or above {@see MAX_ALPHA}.
 	 */
 	public function setAlpha(float $value): void
 	{
-		if (!($value > 0.0) || !is_finite($value)) {
+		if (!($value > 0.0) || $value > self::MAX_ALPHA) {
 			throw new InvalidValueException('bayesian_alpha_invalid', Payload::formatFloat($value));
 		}
 		$this->alpha = $value;

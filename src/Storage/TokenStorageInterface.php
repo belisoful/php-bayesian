@@ -89,6 +89,16 @@ interface TokenStorageInterface extends StorageInterface
 	public function loadTokens(string $name, array $tokens): array;
 
 	/**
+	 * Replaces the settings in a stored model's metadata — the tokenizer, alpha, the
+	 * calibration, the extra state — and leaves alone what the storage keeps with the counts:
+	 * `categoryOrder`, `histograms`, `histogramMode`, `aggregates` and `layoutVersion`.
+	 * @param string $name The model name.
+	 * @param array<string, mixed> $meta The model-level state.
+	 * @return bool Whether the model is stored; when it is not, nothing is written.
+	 */
+	public function saveTokenMeta(string $name, array $meta): bool;
+
+	/**
 	 * Applies one training document's deltas without rewriting the model.
 	 *
 	 * This is what makes incremental training proportional to the document rather than to the
@@ -97,18 +107,22 @@ interface TokenStorageInterface extends StorageInterface
 	 * in-store increment inside one atomic unit: several processes applying deltas to one
 	 * model at once must all land, and a half-applied document must not be possible.
 	 *
-	 * Negative deltas are accepted and clamped at zero (what removing a document needs), and a
-	 * token that no category's documents contain any more leaves the vocabulary.  The model's
-	 * document total and vocabulary size are derived by
-	 * the implementation from what it stores — the vocabulary growth from the tokens the call
-	 * really added — so the `totalDocuments` and `vocabularySize` keys of `$meta` are ignored,
-	 * and {@see loadTokenMeta()} returns the derived values.  An empty `$meta` leaves the
-	 * stored metadata untouched.
+	 * Negative deltas are accepted and clamped at zero (what removing a document needs).  The
+	 * category's token total goes down by what its tokens really lost, not by what was asked
+	 * for, and a token that no category's documents contain any more leaves the vocabulary.  The
+	 * model's document total and vocabulary size are derived by the implementation from what it
+	 * stores, and {@see loadTokenMeta()} returns the derived values.
+	 *
+	 * The metadata of a stored model changes only where the write changes it
+	 * ({@see \Belisoful\Bayesian\Payload::mergeTokenMeta()}); its settings are replaced by
+	 * {@see saveTokenMeta()} and by nothing else.  `$meta` becomes the metadata of a model that is not
+	 * stored yet, and an empty one leaves the metadata alone altogether.
 	 * @param string $name The model name.
-	 * @param string $category The category the document was filed under.
+	 * @param string|string[] $category The category the document was filed under, or several:
+	 * the deltas are applied to each of them, in the same atomic unit.
 	 * @param array<string, array{count?:int, docCount?:int}> $tokenDeltas The per-token increments.
-	 * @param array<string, mixed> $meta The model-level state to store alongside, or an empty array.
+	 * @param array<string, mixed> $meta The model-level state of the writer, or an empty array.
 	 * @param array{documentCount?:int, totalTokens?:int} $categoryStats The category's increments.
 	 */
-	public function applyDeltas(string $name, string $category, array $tokenDeltas, array $meta, array $categoryStats): void;
+	public function applyDeltas(string $name, string|array $category, array $tokenDeltas, array $meta, array $categoryStats): void;
 }

@@ -14,6 +14,7 @@ use Belisoful\Bayesian\Classifier\ClassifierInterface;
 use Belisoful\Bayesian\Classifier\NaiveBayesClassifier;
 use Belisoful\Bayesian\Exception\InvalidOperationException;
 use Belisoful\Bayesian\Exception\InvalidValueException;
+use Belisoful\Bayesian\Tokenizer\WordTokenizer;
 
 /**
  * Recommender class.
@@ -89,6 +90,19 @@ class Recommender implements RecommenderInterface
 			);
 		}
 		$contextText = trim(implode(' ', $context));
+		// The words of a text joined with a space are the words of its two halves, so the
+		// context is tokenized once, and once cleared of the words the model has never seen,
+		// which weigh nothing.  Other tokenizers may see the join: an n-gram spans it.
+		$classifier = $this->classifier;
+		$tokenizer = $classifier->getTokenizer();
+		$contextTokens = $classifier instanceof NaiveBayesClassifier && $tokenizer::class === WordTokenizer::class && $tokenizer->getPattern() === WordTokenizer::DEFAULT_PATTERN
+			? $classifier->tokenize($contextText)
+			: null;
+		if ($contextTokens !== null) {
+			$vocabulary = $classifier->getVocabulary();
+			$vocabulary->prefetch($contextTokens);
+			$contextTokens = array_values(array_filter($contextTokens, $vocabulary->hasToken(...)));
+		}
 		$scores = [];
 		foreach ($candidates as $candidate) {
 			$candidate = trim((string) $candidate);
@@ -96,8 +110,10 @@ class Recommender implements RecommenderInterface
 			if ($candidate === '' || array_key_exists($candidate, $scores)) {
 				continue;
 			}
-			$probe = trim($contextText . ' ' . $candidate);
-			$distribution = $this->classifier->score($probe);
+			$probe = $contextTokens === null
+				? trim($contextText . ' ' . $candidate)
+				: array_merge($contextTokens, $classifier->tokenize($candidate));
+			$distribution = $classifier->score($probe);
 			$scores[$candidate] = $distribution[$this->positiveCategory] ?? 0.0;
 		}
 		if ($scores === []) {

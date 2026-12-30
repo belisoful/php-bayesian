@@ -53,7 +53,7 @@ interface ConnectionInterface
 	 * @param string $sql The statement, with `:name` parameters.
 	 * @param array<string, int|string> $parameters The values, keyed by parameter with its colon.
 	 * @throws BayesianException|\Exception When the statement fails.
-	 * @return list<array<string, mixed>> The rows, keyed by column name.
+	 * @return list<array<string, mixed>> The rows, keyed by column name as the statement spells it.
 	 */
 	public function query(string $sql, array $parameters = []): array;
 

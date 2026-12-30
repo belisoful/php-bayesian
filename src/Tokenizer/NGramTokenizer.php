@@ -10,6 +10,7 @@
 
 namespace Belisoful\Bayesian\Tokenizer;
 
+use Belisoful\Bayesian\Exception\InvalidValueException;
 use Belisoful\Bayesian\Payload;
 
 /**
@@ -30,6 +31,12 @@ use Belisoful\Bayesian\Payload;
 class NGramTokenizer implements TokenizerInterface
 {
 	use TokenizerTrait;
+
+	/** The widest n-gram.  A saved model names its width, so an unbounded one could ask for any amount of memory. */
+	public const MAX_N = 255;
+
+	/** @var int The most characters one text may turn into, over all its n-grams. */
+	private const MAX_OUTPUT = 1 << 25;
 
 	/** @var int The n-gram width (>= 1). */
 	private int $n = 3;
@@ -52,12 +59,21 @@ class NGramTokenizer implements TokenizerInterface
 	}
 
 	/**
+	 * Copies the word tokenizer too, so configuring a copy leaves the original alone.
+	 */
+	public function __clone()
+	{
+		$this->wordTokenizer = clone $this->wordTokenizer;
+	}
+
+	/**
 	 * Tokenizes text.  In character mode, runs of whitespace are collapsed to a single space
 	 * and leading/trailing whitespace is trimmed first, so `" ab "` and `"ab"` produce the
-	 * same n-grams and whitespace-only input yields no tokens.  Invalid UTF-8 is replaced by
-	 * U+FFFD.  Character units are Unicode code points (a base letter and a following
+	 * same n-grams and whitespace-only input yields no tokens.  Invalid UTF-8 is replaced.
+	 * Character units are Unicode code points (a base letter and a following
 	 * combining mark are two units).
 	 * @param string $text The text to tokenize.
+	 * @throws InvalidValueException When the n-grams would take too much memory.
 	 * @return string[] The n-gram tokens, in order.
 	 */
 	public function tokenize(string $text): array
@@ -92,6 +108,7 @@ class NGramTokenizer implements TokenizerInterface
 			}
 			return [];
 		}
+		self::assertOutput(($count + $n) * $n);
 		$tokens = [];
 		if ($this->pad) {
 			for ($i = 1; $i < $n; $i++) {
@@ -99,7 +116,12 @@ class NGramTokenizer implements TokenizerInterface
 			}
 		}
 		for ($i = 0; $i <= $count - $n; $i++) {
-			$tokens[] = implode('', array_slice($units, $i, $n));
+			// Not array_slice(), which walks to its offset.
+			$token = '';
+			for ($j = $i; $j < $i + $n; $j++) {
+				$token .= $units[$j];
+			}
+			$tokens[] = $token;
 		}
 		if ($this->pad) {
 			for ($i = $count - $n + 1; $i < $count; $i++) {
@@ -125,9 +147,14 @@ class NGramTokenizer implements TokenizerInterface
 		if ($count < $n) {
 			return [];
 		}
+		self::assertOutput(strlen($text) * $n);
 		$tokens = [];
 		for ($i = 0; $i <= $count - $n; $i++) {
-			$tokens[] = implode(' ', array_slice($words, $i, $n));
+			$token = $words[$i];
+			for ($j = $i + 1; $j < $i + $n; $j++) {
+				$token .= ' ' . $words[$j];
+			}
+			$tokens[] = $token;
 		}
 		return $tokens;
 	}
@@ -139,15 +166,19 @@ class NGramTokenizer implements TokenizerInterface
 	 */
 	private function splitCharacters(string $text): array
 	{
-		if ($text === '') {
-			return [];
+		return $text === '' ? [] : mb_str_split($text, 1, 'UTF-8');
+	}
+
+	/**
+	 * Refuses a text whose n-grams would exhaust the memory, which no caller could catch.
+	 * @param int $characters The characters the n-grams hold together, at most.
+	 * @throws InvalidValueException When there are too many.
+	 */
+	private static function assertOutput(int $characters): void
+	{
+		if ($characters > self::MAX_OUTPUT) {
+			throw new InvalidValueException('bayesian_document_too_large', (string) $characters, 'n-gram characters', (string) self::MAX_OUTPUT);
 		}
-		$out = [];
-		$length = mb_strlen($text);
-		for ($i = 0; $i < $length; $i++) {
-			$out[] = mb_substr($text, $i, 1);
-		}
-		return $out;
 	}
 
 	/**
@@ -162,7 +193,7 @@ class NGramTokenizer implements TokenizerInterface
 	 */
 	private function mbPad(string $text, int $length, int $type): string
 	{
-		$padding = $length - mb_strlen($text);
+		$padding = $length - mb_strlen($text, 'UTF-8');
 		if ($padding <= 0) {
 			return $text;
 		}
@@ -182,9 +213,13 @@ class NGramTokenizer implements TokenizerInterface
 	/**
 	 * Sets the n-gram width; values < 1 are clamped to 1.
 	 * @param int $value The width.
+	 * @throws InvalidValueException When the width is above {@see MAX_N}.
 	 */
 	public function setN(int $value): void
 	{
+		if ($value > self::MAX_N) {
+			throw new InvalidValueException('bayesian_tokenizer_width_invalid', (string) $value, (string) self::MAX_N);
+		}
 		$this->n = $value < 1 ? 1 : $value;
 	}
 

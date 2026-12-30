@@ -27,9 +27,9 @@ Behavior every backend shares:
 - `load()` returns `null` for an unknown name — and also for a payload that is present but not
   valid JSON. A corrupt model reads as a missing one; it does not throw.
 - `delete()` on a name that is not stored is a no-op.
-- `list()` returns names **sorted ascending**. The sort is byte order for the in-process, file,
-  and Redis backends and the column collation for SQL, and those can disagree on case and
-  accents — re-sort yourself if you need one exact ordering across backends.
+- `list()` returns names as strings **in byte order**, whichever the backend.
+- Names are compared exactly: `Alice` and `alice` are two models. The one exception is
+  `FileStorage` on a file system that ignores case or normalizes accents, as on macOS and Windows.
 - A payload that cannot be JSON-encoded throws `bayesian_storage_encode_failed` rather than
   storing an empty record. (The in-process backend is the exception: it stores the array
   as-is and never encodes.)
@@ -37,6 +37,8 @@ Behavior every backend shares:
   the installed release is refused with `bayesian_model_format_unsupported` rather than misread.
   Format 1 is what `prado-bayesian` 0.1 and 0.2 wrote; it is read, and saved again as format 2.
   See [Models saved by prado-bayesian](#models-saved-by-prado-bayesian).
+- A model whose numbers cannot be counts is refused with `bayesian_model_damaged`. A `load()` that
+  is refused, for any reason, leaves the classifier with the model it had.
 
 ## Concurrency
 
@@ -58,10 +60,24 @@ suite proves it with parallel processes against SQLite, MySQL, PostgreSQL and Re
 classifier variant — including the vocabulary-wide histograms Bernoulli and Complement score
 from. This is the mode to use when training happens from concurrent requests.
 
+A model becomes per-token when it is first saved. **Load it before training it further**: a new
+classifier that is trained and saved without `load()` holds only its own documents, and `save()`
+puts that model in place of the stored one, in this mode as in the other.
+
+```php
+$classifier->load('comment-spam');          // not needed before the very first save
+$classifier->trainOne('spam', $comment);    // is in the store already; no save()
+```
+
+`save()` on a loaded per-token model stores its settings — alpha, tokenizer, calibration — and
+leaves the counts to the training writes, which in turn leave the settings alone. So a console
+command can calibrate a model while web requests train it. Saving it under another name or to
+another storage throws, because that would mean reading the whole vocabulary.
+
 Two things follow for a process holding a per-token model:
 
 - Its resident scalars (document total, vocabulary size, category totals) are a snapshot. They
-  are re-read from the store after every `trainOne()` on that process, and
+  are re-read from the store at the first use after a `trainOne()` on that process, and
   `LazyVocabulary::refresh()` re-reads them on demand; between those points another
   process may have moved them. Scores use the snapshot; the per-token statistics are always read
   live.
@@ -69,7 +85,7 @@ Two things follow for a process holding a per-token model:
   scores documents indefinitely holds a bounded amount of memory.
 
 Deltas are increments in both directions: `untrainOne()` sends negative ones. Every count is
-clamped at zero, and a token that no document contains any more after a withdrawal leaves the
+clamped at zero, a category's total goes down by what its tokens really held, and a token that no document contains any more after a withdrawal leaves the
 vocabulary (its vocabulary row is dropped in SQL, its hash and set membership in Redis), so a
 model that trained and then untrained a document ends as it would have without it.
 
@@ -299,6 +315,9 @@ Two things to know when the connection is one the application also uses:
   in its own transaction and does not join yours; `begin()` fails and the exception names it.
 - **The first use creates the tables**, and on MySQL a `CREATE TABLE` commits whatever is open.
 
+Neither the DSN nor the password appears in a stack trace, a dump of the connection or a dump of a
+classifier that uses it.
+
 #### A connection of your own
 
 A framework's connection fits behind the same interface, so its logging, profiling and
@@ -317,7 +336,8 @@ interface ConnectionInterface
 }
 ```
 
-The parameters are bound as strings. A failed statement throws, and the message of the exception
+The parameters are bound as strings, and `query()` returns rows keyed by the column names as the
+statement spells them, in lower case. A failed statement throws, and the message of the exception
 or of one before it in the chain must hold the driver's `SQLSTATE[...]`: that is how the storage
 recognizes a deadlock and runs the transaction again. `inTransaction()` stays true after a commit
 the database refused and is false once one took effect, even if something after it threw; that is
@@ -326,9 +346,30 @@ how the storage knows whether repeating the work would count it twice.
 #### The table
 
 The table (`bayesian_models` by default) is created on first use with driver-aware DDL —
-`VARCHAR(191)` key and `LONGTEXT` payload on MySQL, `TEXT` on SQLite and PostgreSQL, 64-bit
+`VARBINARY(764)` key and `LONGTEXT` payload on MySQL, `TEXT` on SQLite and PostgreSQL, 64-bit
 `updated_at` everywhere. MySQL cannot index a `TEXT` column without a prefix length and caps
-`TEXT` at 64 KB, which is why the key and payload types differ there.
+`TEXT` at 64 KB, which is why the key and payload types differ there. The key is binary, 191
+characters of up to four bytes, because MySQL compares text by its collation, and to the default one
+`resume` and `résumé` are the same word.
+
+Tables that `prado-bayesian` created on MySQL have `VARCHAR(191)` keys. They go on working as they
+did, words that differ only in case or accents sharing a row. To make them exact, stop training,
+back the tables up and run once:
+
+```php
+$charset = 'utf8mb4';       // what the application connects with
+foreach ($storage->getUpgradeTableSql('mysql', true, $charset) as $sql) {   // false without per-token tables
+    $storage->getConnection()->execute($sql);
+}
+```
+
+The third argument is the character set the **application's connection** uses, whatever the tables
+have: `SELECT @@character_set_client` on that connection names it. It is `utf8mb4` unless the DSN or
+the framework says otherwise. With the wrong one, models whose names, categories or words are not
+plain ASCII are no longer found. Keep MySQL's strict mode on, which is the default: a word that does not
+fit the character set then stops the upgrade with that table unchanged, instead of being damaged.
+
+Every row is kept. Counts already merged stay merged; retrain the model where that matters.
 
 Call `setAutoCreateTable(false)` when migrations own the schema or the database user has no DDL
 rights. The DDL runs at most once per connection, because it forces an implicit commit on MySQL.
@@ -362,12 +403,13 @@ every category), then the token rows in sorted order — so writers queue rather
 a write the database still picks as a deadlock victim is retried, which is safe because it is
 made of increments.
 
-Tokens are stored in a `VARCHAR(191)` column on MySQL and PostgreSQL. A token longer than 191
-characters, or one that is not valid UTF-8, is stored under a fixed-width surrogate key (its
+Token columns hold 191 characters on MySQL and PostgreSQL. A token longer than that, one that is
+not valid UTF-8, and on PostgreSQL one with a null byte is stored under a fixed-width surrogate key (its
 first 150 characters, a `~`, and 40 hex digits of its SHA-1) on every driver, so a URL from a
 regex tokenizer or a run of characters trains and scores like any other token; the encoding is
 invisible to callers. Model and category names are limited to 191 characters by the same
-columns.
+columns, and must be UTF-8 without null bytes; others are refused
+(`bayesian_storage_name_invalid`, `bayesian_category_invalid`).
 
 The metadata row of a per-token model carries a `layoutVersion` (currently `2`). A model written
 by `prado-bayesian` 0.1.0 (layout 1, which kept the totals in the metadata and had no vocabulary or counters
@@ -392,20 +434,29 @@ $storage->setKeyPrefix('bayesian:');
 Each of `Host`, `Port`, `Timeout`, `Password`, `Database`, `KeyPrefix` and `IndexKey` has a
 setter. Or inject a fully configured client with `setRedis()`.
 
-The connection opens lazily on the first save or load, and `AUTH`, `SELECT`, and write results
-are all checked — a failed auth or a rejected write raises rather than being mistaken for
-success (`bayesian_storage_redis_connect_failed`, `bayesian_storage_redis_write_failed`).
+The connection opens lazily on the first save or load, and the result of every command is checked:
+a failed `AUTH`, a refused write and a refused read raise rather than being mistaken for success or
+for a model that does not exist (`bayesian_storage_redis_connect_failed`,
+`bayesian_storage_redis_write_failed`, `bayesian_storage_redis_read_failed`).
+
+A client given to `setRedis()` must not be inside a transaction or pipeline when the storage uses
+it. Token mode also refuses one with a key prefix, a serializer or compression
+(`bayesian_storage_redis_client_unsupported`): its scripts build keys and read values on the server,
+where the client's options do not reach. Use `KeyPrefix` instead, or give the storage a client of
+its own.
 
 Unlike the file backend, a path separator in a model name is harmless here. A name is rejected
-when it is empty, contains a null byte, or contains the sequence `:__`, which the per-token
-sub-keys start with (a model named `m:__t:x` would share a key with token `x` of model `m`).
+when it is empty, contains a null byte, contains the sequence `:__`, which the per-token
+sub-keys start with (a model named `m:__t:x` would share a key with token `x` of model `m`), or
+would take the key of the index: with the prefix above and the default `IndexKey`,
+`bayesian:models`, a model cannot be named `models`.
 Two applications sharing one Redis must set both `KeyPrefix` and `IndexKey`: the index of model
 names is a key of its own and does not follow the prefix.
 
 Like the SQL backend, it can also store a model **per token** (`setMode('token')`): a metadata
 string, two category hashes, a token set, one hash per token, and for Bernoulli and Complement
 models a histogram hash, with the document's tokens
-read back in a single pipelined round trip. Training is one `MULTI` of Lua scripts applying
+read back in a single pipelined round trip. Training is one Lua script applying
 `HINCRBY` increments, so a document's counts land atomically and any number of processes may
 train at once ([Concurrency](#concurrency)); the vocabulary size is the cardinality of the token
 set and the document total the sum of the category counts, so neither can drift. Deleting a
@@ -467,7 +518,9 @@ saved in the new format, so **upgrade every process that shares a store before o
 ## Writing your own
 
 Implement `StorageInterface` and honor the contract above — most importantly `load()` returning
-`null` for both "unknown" and "unparseable", and `list()` returning sorted names. Nothing else in
+`null` for both "unknown" and "unparseable", and `list()` returning the names as strings in byte
+order. A per-token storage implements `TokenStorageInterface`, whose `applyDeltas()` writes one document
+under all its categories in one atomic step. Nothing else in
 the library needs to know the backend exists:
 
 ```php

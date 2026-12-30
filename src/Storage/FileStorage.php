@@ -32,7 +32,8 @@ use Belisoful\Bayesian\Payload;
  * storage.
  *
  * Files are created with {@see setFileMode FileMode} (default `0644`) and the directory with
- * {@see setDirectoryMode DirectoryMode} (default `0755`).  A model holds the tokens of its
+ * {@see setDirectoryMode DirectoryMode} (default `0755`).  The model's name is the file's, so on
+ * a file system that ignores case, as on macOS and Windows, `Alice` and `alice` are one model.  A model holds the tokens of its
  * training data, so tighten these when other accounts on the host must not read it.
  *
  * @author Brad Anderson <belisoful@icloud.com>
@@ -185,12 +186,14 @@ class FileStorage implements StorageInterface
 		if (!$this->hasDirectory()) {
 			return [];
 		}
-		$files = glob(rtrim((string) $this->directory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '*.json') ?: [];
+		// Not glob(), to which a bracket in the name of the directory is a pattern.
 		$names = [];
-		foreach ($files as $file) {
-			$names[] = basename($file, '.json');
+		foreach (is_dir((string) $this->directory) ? (@scandir((string) $this->directory) ?: []) : [] as $file) {
+			if ($file[0] !== '.' && str_ends_with($file, '.json')) {
+				$names[] = substr($file, 0, -5);
+			}
 		}
-		sort($names);
+		sort($names, SORT_STRING);
 		return $names;
 	}
 

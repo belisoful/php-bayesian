@@ -118,7 +118,7 @@ class TokenizerChainTest extends TestCase
 		self::assertSame($chain->tokenize($text), $restored->tokenize($text));
 	}
 
-	public function testImportConfigReusesExistingMembersOfSameClass()
+	public function testImportConfigLeavesTheFormerMembersAlone()
 	{
 		$chain = new TokenizerChain();
 		$word = new WordTokenizer();
@@ -129,8 +129,9 @@ class TokenizerChainTest extends TestCase
 		]]);
 		$members = $chain->getTokenizers();
 		self::assertCount(2, $members);
-		self::assertSame($word, $members[0], 'a member of the same class at the same position is reconfigured in place');
-		self::assertSame(5, $word->getMinLength());
+		self::assertInstanceOf(WordTokenizer::class, $members[0]);
+		self::assertSame(5, $members[0]->getMinLength());
+		self::assertSame(2, $word->getMinLength());
 		self::assertInstanceOf(RegexTokenizer::class, $members[1]);
 	}
 

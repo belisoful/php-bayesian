@@ -67,6 +67,8 @@ tokenizer, or the same pre-tokenized list — the model keeps no record of which
 saw, so a different tokenization withdraws different tokens. And untraining a document that was
 never trained is not an error: counts clamp at zero and unknown tokens are ignored, but the
 category's document count still drops by one, so the caller is responsible for the bookkeeping.
+A category whose last document is withdrawn that way keeps words of the documents it was trained
+on, and what becomes of them differs from one storage layout to another: retrain it.
 
 Two consequences worth internalizing:
 
@@ -76,6 +78,37 @@ Two consequences worth internalizing:
   into the saved payload.
 - **The vocabulary is fixed by training.** A token never seen during training is
   *out-of-vocabulary* and is **skipped** at classification time, not penalized.
+
+### Limits on a document
+
+A comment or a message is written by someone else, who also decides how much work it is. Two limits
+bound that, for training, untraining, scoring, tagging and recommending alike:
+
+| Property | Default | Bounds |
+| --- | --- | --- |
+| `MaxDocumentBytes` | 1,048,576 (1 MiB) | Memory. The words of a text this long take a few megabytes, its character n-grams about 210 MB. |
+| `MaxDocumentTokens` | 10,000 distinct | Time. PHP's arrays slow down with the square of the number of keys when the keys are chosen to collide, as a list of numbers can be. Training a document at the limit takes about a second of CPU. |
+
+**With `NGramTokenizer` and a `memory_limit` of 128 MB, lower the first limit**: running out of memory is
+an error no code can catch. `setMaxDocumentBytes(262144)`, 256 KiB, keeps n-grams of the usual widths
+under 80 MB.
+
+A document over a limit throws `bayesian_document_too_large` and changes nothing. Cut the text, or
+count it as whatever a message that long is to you. Set a limit to `0` to lift it for a corpus
+of your own.
+
+The limits hold per document. Someone whose documents are *trained* can still add colliding words
+to the vocabulary a little at a time, and a payload model holds its whole vocabulary in one array.
+Train on what the public writes through [token mode](storage.md#concurrency), which reads only the
+words of the document at hand.
+
+### Tokens and names that are not text
+
+Tokens and category names are stored as UTF-8. Text is cleaned before it is tokenized: each byte
+that is not valid becomes a `?`. A list of tokens you made yourself is taken as it is, and one
+holding a token that is not UTF-8 is refused by a model that will be saved as JSON
+(`bayesian_document_token_invalid`); per-token storages keep such tokens. A category name must be
+UTF-8 without null bytes (`bayesian_category_invalid`).
 
 ### Why out-of-vocabulary tokens are skipped
 
@@ -213,8 +246,9 @@ log P(L | d) − log P(¬L | d) = log (n_L + 1)/(n_¬L + 1) + Σ_t w_t · [ log 
 
 with the same Laplace-smoothed multinomial likelihoods, `Alpha` and TF-IDF weights as the
 classifier, turned into a probability by the logistic function. Nothing is stored per label
-pair, a document costs one write per label plus one, and every storage backend and layout works
-unchanged — including per-token models trained from many processes.
+pair, and every storage backend and layout works unchanged — including per-token models trained
+from many processes, where a document is counted under all its labels and the background in one
+atomic write (`trainInto()` on the classifier, `untrainFrom()` to withdraw).
 
 `tag()` returns the labels whose probability reaches `Threshold` (default 0.5), highest first, at
 most `MaxTags` of them. A document with no labels is a valid, useful training example: it
@@ -280,6 +314,11 @@ distinct features than word tokenization.
 model payload; `restore()` rebuilds it on load, validating that the class still exists and
 implements `TokenizerInterface` (`bayesian_tokenizer_class_invalid`) and that any pattern still compiles (`bayesian_tokenizer_pattern_invalid`). It also scrubs invalid
 UTF-8 from input text, so a malformed byte sequence cannot make PCRE fail mid-corpus.
+
+Loading a model gives the classifier a tokenizer of its own, configured as the model says. The one
+it had is copied, never changed, so a tokenizer shared by several classifiers stays as you set it;
+ask the classifier for its tokenizer again after a load. A tokenizer class of your own must be
+constructible without arguments. An n-gram is at most 255 wide (`bayesian_tokenizer_width_invalid`).
 
 ## Recommendation
 

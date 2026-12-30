@@ -18,6 +18,7 @@ use Belisoful\Bayesian\Payload;
 use Belisoful\Bayesian\Storage\Sql\ConnectionInterface;
 use Belisoful\Bayesian\Storage\Sql\PdoConnection;
 use Belisoful\Bayesian\TokenHistogram;
+use Belisoful\Bayesian\Tokenizer\TokenizerFactory;
 
 /**
  * SqlStorage class.
@@ -106,6 +107,13 @@ class SqlStorage implements HistogramStorageInterface
 	 * width (see {@see encodeToken()}).
 	 */
 	private const MAX_TOKEN_LENGTH = 191;
+
+	/**
+	 * @var string The key column on MySQL: {@see MAX_TOKEN_LENGTH} characters of utf8mb4 as
+	 * bytes.  A character column would compare by its collation, and MySQL's default takes
+	 * `résumé` for `resume`; its binary collation still ignores trailing spaces.
+	 */
+	private const MYSQL_KEY = 'VARBINARY(764)';
 
 	/** @var int How many leading characters of an over-long token its surrogate key keeps. */
 	private const TOKEN_PREFIX_LENGTH = 150;
@@ -268,8 +276,8 @@ class SqlStorage implements HistogramStorageInterface
 	 * Returns the driver-specific `CREATE TABLE IF NOT EXISTS` statement for the storage table.
 	 *
 	 * MySQL cannot index a `TEXT` column without a prefix length and caps `TEXT` at 64 KB, so
-	 * it gets a `VARCHAR(191)` key (utf8mb4-safe within a 767-byte index) and a `LONGTEXT`
-	 * payload.  `updated_at` is 64-bit everywhere.
+	 * it gets a `VARBINARY(764)` key, which holds 191 characters and compares them exactly, and
+	 * a `LONGTEXT` payload.  `updated_at` is 64-bit everywhere.
 	 * @param string $driver The PDO driver name.
 	 * @return string The DDL.
 	 */
@@ -277,7 +285,7 @@ class SqlStorage implements HistogramStorageInterface
 	{
 		switch ($driver) {
 			case 'mysql':
-				$columns = 'name VARCHAR(191) NOT NULL PRIMARY KEY, payload LONGTEXT NOT NULL, updated_at BIGINT NOT NULL';
+				$columns = 'name ' . self::MYSQL_KEY . ' NOT NULL PRIMARY KEY, payload LONGTEXT NOT NULL, updated_at BIGINT NOT NULL';
 				break;
 			case 'pgsql':
 				$columns = 'name VARCHAR(191) NOT NULL PRIMARY KEY, payload TEXT NOT NULL, updated_at BIGINT NOT NULL';
@@ -311,7 +319,7 @@ class SqlStorage implements HistogramStorageInterface
 	public function getCreateTokenTableSql(string $driver): array
 	{
 		if ($driver === 'mysql' || $driver === 'pgsql') {
-			$key = 'VARCHAR(191)';
+			$key = $driver === 'mysql' ? self::MYSQL_KEY : 'VARCHAR(191)';
 			$int = 'BIGINT';
 		} else {
 			$key = 'TEXT';
@@ -398,6 +406,58 @@ class SqlStorage implements HistogramStorageInterface
 	}
 
 	/**
+	 * Returns the statements that bring tables created by prado-bayesian 0.1 and 0.2 up to this
+	 * release; run them once, with nothing training.
+	 *
+	 * On MySQL those tables compare names and tokens by the collation of the database, so that
+	 * words differing only in case or accents share one row.  The statements make the key
+	 * columns binary, keeping every row.  Counts that were merged stay merged: retrain a model
+	 * where that matters.  The other databases need nothing.
+	 *
+	 * MySQL converts between the character set of a connection and that of a text column, and
+	 * not for a binary one.  So the columns first go to the character set the application
+	 * connects with, which gives them the bytes it sends, whatever they were stored as.
+	 * @param string $driver The PDO driver name.
+	 * @param bool $tokenTables Whether the per-token tables exist too.
+	 * @param string $connectionCharset The character set the application connects with: what
+	 * `SELECT @@character_set_client` says on its connection.
+	 * @throws InvalidValueException When the character set is not a plain name.
+	 * @return string[] The statements, to run in order.
+	 */
+	public function getUpgradeTableSql(string $driver, bool $tokenTables = false, string $connectionCharset = 'utf8mb4'): array
+	{
+		if (preg_match('/^[A-Za-z0-9_]+$/D', $connectionCharset) !== 1) {
+			throw new InvalidValueException('bayesian_storage_charset_invalid', TokenizerFactory::scrubText($connectionCharset));
+		}
+		if ($driver !== 'mysql') {
+			return [];
+		}
+		// The key columns to change, and the primary key they are part of.
+		$tables = ['' => ['name']];
+		$keys = ['_hist' => 'model, fam, category, val'];
+		if ($tokenTables) {
+			$tables += [
+				'_tokens' => ['model', 'token', 'category'],
+				'_categories' => ['model', 'category'],
+				'_vocab' => ['model', 'token'],
+				'_counters' => ['model'],
+				'_hist' => ['model', 'category'],
+				'_journal' => ['model', 'token'],
+				'_folded' => ['model', 'token', 'category'],
+			];
+		}
+		$statements = [];
+		foreach ($tables as $suffix => $columns) {
+			$modify = static fn (string $type): string => implode(', ', array_map(static fn (string $column): string => sprintf('MODIFY %s %s NOT NULL', $column, $type), $columns));
+			// Without the primary key in between: the collation of the text column may take two
+			// keys for one that the table kept apart.
+			$statements[] = sprintf('ALTER TABLE %s%s DROP PRIMARY KEY, %s', $this->table, $suffix, $modify('VARCHAR(191) CHARACTER SET ' . $connectionCharset));
+			$statements[] = sprintf('ALTER TABLE %s%s %s, ADD PRIMARY KEY (%s)', $this->table, $suffix, $modify(self::MYSQL_KEY), $keys[$suffix] ?? implode(', ', $columns));
+		}
+		return $statements;
+	}
+
+	/**
 	 * Returns whether the storage is configured to store models per token.
 	 * @return bool Whether per-token mode is active.
 	 */
@@ -459,21 +519,28 @@ class SqlStorage implements HistogramStorageInterface
 	 * by PostgreSQL outright.  Those are stored under a surrogate: the first
 	 * {@see TOKEN_PREFIX_LENGTH} characters, a `~`, and 40 hex digits of the token's SHA-1, so
 	 * two distinct long tokens stay distinct and the same token always maps to the same row.
+	 * A token that has the shape of such a key is given one of its own, or it would share the
+	 * row of the token it was made from, and so is one with a null byte on PostgreSQL, whose
+	 * client library ends a parameter there.
 	 * The encoding is applied on every path (save, training, lookup), so callers never see it.
 	 * @param string $token The token.
 	 * @return string The storage key.
 	 */
-	private static function encodeToken(string $token): string
+	private function encodeToken(string $token): string
 	{
 		$valid = mb_check_encoding($token, 'UTF-8');
-		if ($valid && strlen($token) <= self::MAX_TOKEN_LENGTH) {
+		if ($valid && str_contains($token, "\0") && $this->getConnection()->getDriver() === 'pgsql') {
+			$valid = false;
+		}
+		if ($valid && strlen($token) < self::MAX_TOKEN_LENGTH) {
 			// Bytes bound characters, so this is the common case with no multibyte scan.
 			return $token;
 		}
 		if (!$valid) {
 			return '~' . sha1($token);
 		}
-		if (mb_strlen($token, 'UTF-8') <= self::MAX_TOKEN_LENGTH) {
+		$length = mb_strlen($token, 'UTF-8');
+		if ($length < self::MAX_TOKEN_LENGTH || ($length === self::MAX_TOKEN_LENGTH && preg_match('/~[0-9a-f]{40}\z/', $token) !== 1)) {
 			return $token;
 		}
 		return mb_substr($token, 0, self::TOKEN_PREFIX_LENGTH, 'UTF-8') . '~' . substr(sha1($token), 0, 40);
@@ -484,14 +551,54 @@ class SqlStorage implements HistogramStorageInterface
 	 * @param string[] $tokens The tokens.
 	 * @return array<string, string> The storage keys and the tokens they stand for.
 	 */
-	private static function encodeTokens(array $tokens): array
+	private function encodeTokens(array $tokens): array
 	{
 		$map = [];
 		foreach ($tokens as $token) {
 			$token = (string) $token;
-			$map[self::encodeToken($token)] = $token;
+			$map[$this->encodeToken($token)] = $token;
 		}
 		return $map;
+	}
+
+	/**
+	 * Refuses a model name the key column cannot hold as it is.  MySQL may cut a long one and
+	 * PostgreSQL ends one at a null byte, and it would then be the name of another model.
+	 * @param string $name The model name.
+	 * @throws InvalidValueException When the name is invalid.
+	 */
+	private function assertName(string $name): void
+	{
+		if (!$this->isKey($name)) {
+			throw new InvalidValueException('bayesian_storage_name_invalid', TokenizerFactory::scrubText($name));
+		}
+	}
+
+	/**
+	 * Returns whether a model or category name fits the key columns.
+	 * @param string $value The name.
+	 * @return bool Whether it is UTF-8 without null bytes and no longer than the column.
+	 */
+	private function isKey(string $value): bool
+	{
+		if (str_contains($value, "\0") || !mb_check_encoding($value, 'UTF-8')) {
+			return false;
+		}
+		return strlen($value) <= self::MAX_TOKEN_LENGTH
+			|| mb_strlen($value, 'UTF-8') <= self::MAX_TOKEN_LENGTH
+			|| $this->getConnection()->getDriver() === 'sqlite';
+	}
+
+	/**
+	 * Refuses a category name the key columns cannot hold as it is.
+	 * @param string $category The category name.
+	 * @throws InvalidValueException When the name is invalid.
+	 */
+	private function assertCategory(string $category): void
+	{
+		if (!$this->isKey($category)) {
+			throw new InvalidValueException('bayesian_category_invalid', TokenizerFactory::scrubText($category));
+		}
 	}
 
 	/**
@@ -505,6 +612,7 @@ class SqlStorage implements HistogramStorageInterface
 	public function save(string $name, array $payload): void
 	{
 		$this->ensureConnection();
+		$this->assertName($name);
 		$encoded = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 		if ($encoded === false) {
 			throw new InvalidValueException('bayesian_storage_encode_failed', json_last_error_msg());
@@ -524,7 +632,23 @@ class SqlStorage implements HistogramStorageInterface
 	public function load(string $name): ?array
 	{
 		$this->ensureConnection();
-		$sql = sprintf('SELECT payload FROM %s WHERE name = :name', $this->table);
+		$this->assertName($name);
+		return $this->readMetaRow($name, false);
+	}
+
+	/**
+	 * Reads and decodes a model's row.
+	 * @param string $name The model name.
+	 * @param bool $forUpdate Whether to lock the row for the rest of the transaction.
+	 * @return ?array<string, mixed> The payload or metadata, or null.
+	 */
+	private function readMetaRow(string $name, bool $forUpdate): ?array
+	{
+		$sql = sprintf(
+			'SELECT payload FROM %s WHERE name = :name%s',
+			$this->table,
+			$forUpdate && $this->getConnection()->getDriver() !== 'sqlite' ? ' FOR UPDATE' : ''
+		);
 		$parameters = [':name' => $name];
 		$row = $this->queryRow($sql, $parameters);
 		if (!is_array($row)) {
@@ -547,6 +671,7 @@ class SqlStorage implements HistogramStorageInterface
 	public function exists(string $name): bool
 	{
 		$this->ensureConnection();
+		$this->assertName($name);
 		$sql = sprintf('SELECT 1 FROM %s WHERE name = :name LIMIT 1', $this->table);
 		$parameters = [':name' => $name];
 		return $this->queryRow($sql, $parameters) !== null;
@@ -561,20 +686,27 @@ class SqlStorage implements HistogramStorageInterface
 	public function delete(string $name): void
 	{
 		$this->ensureConnection();
+		$this->assertName($name);
 		$sql = sprintf('DELETE FROM %s WHERE name = :name', $this->table);
 		$parameters = [':name' => $name];
-		$this->getConnection()->execute($sql, $parameters);
 		if ($this->mode === self::MODE_TOKEN) {
 			// The metadata row is only part of a per-token model; leaving the token and
 			// category rows behind would make the name reappear on the next save with counts
-			// from the model that was deleted.
-			$this->deleteTokenRows($name);
+			// from the model that was deleted.  Every training write touches the counters row
+			// before it commits, so holding that one keeps them out of the middle.
+			$this->transactional(function () use ($name, $sql, $parameters): void {
+				$this->lockModel($name);
+				$this->deleteTokenRows($name);
+				$this->getConnection()->execute($sql, $parameters);
+			});
+		} else {
+			$this->getConnection()->execute($sql, $parameters);
 		}
 		unset($this->layoutChecked[$name]);
 	}
 
 	/**
-	 * Returns the names of all stored models, in alphabetical order.
+	 * Returns the names of all stored models, in byte order.
 	 * @throws ConfigurationException When the connection cannot be opened.
 	 * @throws StorageException When the statement fails.
 	 * @return string[] The model names.
@@ -582,12 +714,13 @@ class SqlStorage implements HistogramStorageInterface
 	public function list(): array
 	{
 		$this->ensureConnection();
-		$sql = sprintf('SELECT name FROM %s ORDER BY name ASC', $this->table);
+		$sql = sprintf('SELECT name FROM %s', $this->table);
 		$rows = $this->getConnection()->query($sql);
 		$names = [];
 		foreach ($rows as $row) {
 			$names[] = (string) current($row);
 		}
+		sort($names, SORT_STRING);
 		return $names;
 	}
 
@@ -608,6 +741,10 @@ class SqlStorage implements HistogramStorageInterface
 	public function saveTokenModel(string $name, array $meta, array $categories, array $tokens): void
 	{
 		$this->ensureTokenMode();
+		$this->assertName($name);
+		foreach ($categories as $category => $_) {
+			$this->assertCategory((string) $category);
+		}
 		$families = TokenHistogram::families($meta['histograms'] ?? null);
 		unset($meta['histogramMode']);
 		if ($families !== []) {
@@ -618,14 +755,13 @@ class SqlStorage implements HistogramStorageInterface
 		$encoded = Payload::encodeTokenMeta($meta, self::TOKEN_LAYOUT_VERSION);
 		$rows = [];
 		foreach ($tokens as $token => $perCategory) {
-			$key = self::encodeToken((string) $token);
+			$key = $this->encodeToken((string) $token);
 			foreach ($perCategory as $category => $stats) {
 				$rows[] = [$key, (string) $category, max(0, (int) $stats['count']), max(0, (int) $stats['docCount'])];
 			}
 		}
-		$connection = $this->getConnection();
-		$connection->begin();
-		try {
+		$this->transactional(function () use ($name, $meta, $families, $encoded, $categories, $tokens, $rows): void {
+			$this->lockModel($name);
 			$this->deleteTokenRows($name);
 			$this->writeMetaRow($name, $encoded);
 			foreach ($categories as $category => $stats) {
@@ -636,15 +772,49 @@ class SqlStorage implements HistogramStorageInterface
 			if (self::effectiveMode($families, $meta) === self::HISTOGRAM_DEFERRED) {
 				$this->insertTokenRows($name, $rows, '_folded');
 			}
-			$this->incrementVocabularySize($name, $this->insertVocabulary($name, array_keys(self::encodeTokens(array_keys($tokens)))));
-			$connection->commit();
-		} catch (\Throwable $e) {
-			if ($connection->inTransaction()) {
-				$connection->rollBack();
-			}
-			throw $e;
-		}
+			$this->incrementVocabularySize($name, $this->insertVocabulary($name, array_keys($this->encodeTokens(array_keys($tokens)))));
+		});
 		$this->layoutChecked[$name] = true;
+	}
+
+	/**
+	 * Replaces the settings in a stored model's metadata, leaving its counts and what is kept
+	 * with them alone.
+	 * @param string $name The model name.
+	 * @param array<string, mixed> $meta The model-level state.
+	 * @throws InvalidOperationException When the storage is not in per-token mode.
+	 * @throws InvalidValueException When the metadata cannot be JSON-encoded, or the model's
+	 * layout is newer than this release reads.
+	 * @throws StorageException When a statement fails.
+	 * @return bool Whether the model is stored.
+	 */
+	public function saveTokenMeta(string $name, array $meta): bool
+	{
+		$this->ensureTokenMode();
+		$this->ensureLayout($name);
+		return $this->transactional(fn (): bool => $this->updateMeta($name, static fn (array $stored): array => Payload::mergeTokenSettings($stored, $meta)));
+	}
+
+	/**
+	 * Changes a model's metadata as it is now, holding its row; inside a transaction, after
+	 * any other lock of the model.
+	 * @param string $name The model name.
+	 * @param callable(array<string, mixed>): array<string, mixed> $change Makes the new metadata of the old.
+	 * @return bool Whether the model is stored; when it is not, nothing is written.
+	 */
+	private function updateMeta(string $name, callable $change): bool
+	{
+		if ($this->getConnection()->getDriver() === 'sqlite') {
+			// A transaction that has read cannot become the writer once another has written,
+			// so this one writes first.
+			$this->getConnection()->execute(sprintf('UPDATE %s SET updated_at = updated_at WHERE name = :name', $this->table), [':name' => $name]);
+		}
+		$stored = $this->readMetaRow($name, true);
+		if ($stored === null) {
+			return false;
+		}
+		$this->writeMetaRow($name, Payload::encodeTokenMeta($change($stored), self::TOKEN_LAYOUT_VERSION));
+		return true;
 	}
 
 	/**
@@ -682,6 +852,7 @@ class SqlStorage implements HistogramStorageInterface
 	public function loadTokenCategories(string $name): array
 	{
 		$this->ensureTokenMode();
+		$this->assertName($name);
 		$sql = sprintf(
 			'SELECT category, doc_count, total_tokens FROM %s_categories WHERE model = :model ORDER BY category ASC',
 			$this->table
@@ -707,7 +878,8 @@ class SqlStorage implements HistogramStorageInterface
 	public function loadTokens(string $name, array $tokens): array
 	{
 		$this->ensureTokenMode();
-		return $this->selectTokenRows($name, self::encodeTokens($tokens), false);
+		$this->assertName($name);
+		return $this->selectTokenRows($name, $this->encodeTokens($tokens), false);
 	}
 
 	/**
@@ -717,9 +889,10 @@ class SqlStorage implements HistogramStorageInterface
 	 * @param bool $forUpdate Whether to read with row locks, which on MySQL also reads the
 	 * latest committed rows rather than the transaction's snapshot.
 	 * @param string $table The table suffix to read: the token rows, or their folded copy.
+	 * @param ?string $category The one category to read, and so to lock; null for all.
 	 * @return array<string, array<string, array{count:int, docCount:int}>> The statistics, keyed by token then category.
 	 */
-	private function selectTokenRows(string $name, array $map, bool $forUpdate, string $table = '_tokens'): array
+	private function selectTokenRows(string $name, array $map, bool $forUpdate, string $table = '_tokens', ?string $category = null): array
 	{
 		$suffix = $forUpdate && $this->getConnection()->getDriver() !== 'sqlite' ? ' FOR UPDATE' : '';
 		$out = [];
@@ -729,13 +902,17 @@ class SqlStorage implements HistogramStorageInterface
 				$placeholders[] = ':t' . $index;
 			}
 			$sql = sprintf(
-				'SELECT token, category, cnt, doccnt FROM %s%s WHERE model = :model AND token IN (%s)%s',
+				'SELECT token, category, cnt, doccnt FROM %s%s WHERE model = :model AND token IN (%s)%s%s',
 				$this->table,
 				$table,
 				implode(', ', $placeholders),
+				$category === null ? '' : ' AND category = :category',
 				$suffix
 			);
 			$parameters = [':model' => $name];
+			if ($category !== null) {
+				$parameters[':category'] = $category;
+			}
 			foreach ($chunk as $index => $key) {
 				$parameters[':t' . $index] = $key;
 			}
@@ -755,52 +932,58 @@ class SqlStorage implements HistogramStorageInterface
 	 *
 	 * Every count moves by an in-database increment inside one transaction, so two writers
 	 * applying deltas to the same rows both land, in either order.  A negative delta is
-	 * accepted and clamped at zero, which is what withdrawing a document needs.  The vocabulary
-	 * growth is the number of tokens the write really added, taken from the rows the vocabulary
-	 * insert inserted; a token that no document contains any more after a negative delta is
-	 * dropped from the vocabulary again, so the model ends as it would have without the
-	 * document.
+	 * accepted and clamped at zero, which is what withdrawing a document needs: the rows it
+	 * touches are read under lock first, so that the category's total goes down by what they
+	 * really lose, and a row left with nothing is removed.  The vocabulary growth is the number
+	 * of tokens the write really added, taken from the rows the vocabulary insert inserted; a
+	 * token that no document contains any more after a negative delta is dropped from the
+	 * vocabulary again, so the model ends as it would have without the document.
 	 *
 	 * The tokens are written in sorted order so two concurrent writers lock rows in the same
 	 * sequence and cannot deadlock on each other.
 	 * @param string $name The model name.
-	 * @param string $category The category the document was filed under.
+	 * @param string|string[] $category The category the document was filed under, or several.
 	 * @param array<string, array{count?:int, docCount?:int}> $tokenDeltas The per-token increments.
-	 * @param array<string, mixed> $meta The model-level state to store alongside; `totalDocuments`
-	 * and `vocabularySize` in it are ignored, and an empty array leaves the stored metadata as it is.
-	 * @param array{documentCount?:int, totalTokens?:int} $categoryStats The category's increments.
+	 * @param array<string, mixed> $meta The model-level state of the writer; an empty array
+	 * leaves the stored metadata as it is.
+	 * @param array{documentCount?:int, totalTokens?:int} $categoryStats Each category's increments.
 	 * @throws InvalidOperationException When the storage is not in per-token mode.
-	 * @throws InvalidValueException When the metadata cannot be JSON-encoded, or the model's
-	 * layout is newer than this release reads.
+	 * @throws InvalidValueException When a name is invalid, the metadata cannot be JSON-encoded,
+	 * or the model's layout is newer than this release reads.
 	 * @throws StorageException When a statement fails.
 	 */
-	public function applyDeltas(string $name, string $category, array $tokenDeltas, array $meta, array $categoryStats): void
+	public function applyDeltas(string $name, string|array $category, array $tokenDeltas, array $meta, array $categoryStats): void
 	{
 		$this->ensureTokenMode();
+		$categories = array_values(array_unique(array_map('strval', (array) $category), SORT_STRING));
+		foreach ($categories as $category) {
+			$this->assertCategory($category);
+		}
 		$this->ensureLayout($name);
 		$rows = [];
 		foreach ($tokenDeltas as $token => $delta) {
-			$rows[self::encodeToken((string) $token)] = [(int) ($delta['count'] ?? 0), (int) ($delta['docCount'] ?? 0)];
+			$rows[$this->encodeToken((string) $token)] = [(int) ($delta['count'] ?? 0), (int) ($delta['docCount'] ?? 0)];
 		}
 		ksort($rows, SORT_STRING);
-		$documentDelta = (int) ($categoryStats['documentCount'] ?? 0);
-		$tokenDelta = (int) ($categoryStats['totalTokens'] ?? 0);
-		// The histograms to keep are the ones the metadata names: the metadata being written
-		// when there is one, the stored metadata otherwise.  A family the writer names but the
-		// store does not hold yet is rebuilt rather than moved.
-		$families = $meta === [] ? null : TokenHistogram::families($meta['histograms'] ?? null);
-		$storedMeta = $families === [] ? null : $this->load($name);
-		$stored = TokenHistogram::families(($storedMeta ?? [])['histograms'] ?? null);
-		$families ??= $stored;
-		$rebuild = array_diff($families, $stored) !== [];
+		$storedMeta = $this->load($name);
+		$stored = TokenHistogram::families($storedMeta['histograms'] ?? null);
+		// The histograms to keep are the ones the metadata names, the writer's or the stored.
+		// A family the writer names but the store does not hold yet is rebuilt rather than moved.
+		$families = TokenHistogram::families(array_merge($stored, TokenHistogram::families($meta['histograms'] ?? null)));
+		$rebuild = $families !== $stored;
 		// How the histograms are kept is the model's own setting, not the writer's: every
 		// process writing one model must treat its histograms the same way.
-		$mode = self::effectiveMode($families, $storedMeta ?? ['histogramMode' => $this->histogramMode]);
 		unset($meta['histogramMode']);
 		if ($meta !== [] && $families !== []) {
-			$meta['histogramMode'] = self::storedMode($storedMeta ?? ['histogramMode' => $this->histogramMode]);
+			$meta['histogramMode'] = $this->histogramMode;
 		}
-		$encoded = $meta === [] ? null : Payload::encodeTokenMeta($meta, self::TOKEN_LAYOUT_VERSION);
+		$mode = self::effectiveMode($families, $storedMeta ?? ['histogramMode' => $this->histogramMode]);
+		if ($rebuild && $mode !== self::HISTOGRAM_IMMEDIATE && $storedMeta !== null) {
+			// The model leaves its histograms to maintenance and has none yet: count them the way
+			// maintenance would.  Before the write, because a failure after it would look like
+			// a failure to train.
+			$this->rebuildTokenHistograms($name, $families);
+		}
 		$plan = [
 			// The document-count family depends only on the (token, category) rows this write
 			// locks anyway, so it moves from their own transitions.
@@ -811,22 +994,24 @@ class SqlStorage implements HistogramStorageInterface
 			'rebuild' => $rebuild && $mode === self::HISTOGRAM_IMMEDIATE,
 			'journal' => $mode === self::HISTOGRAM_DEFERRED,
 			'families' => $families,
-			// A write that takes documents away may empty a token out of the vocabulary, which
-			// is a decision about the token's rows in every category: it holds the token
-			// exclusively.
-			'withdraws' => false,
 		];
-		foreach ($rows as [, $docCount]) {
-			$plan['withdraws'] = $plan['withdraws'] || $docCount < 0;
+		$documentDelta = (int) ($categoryStats['documentCount'] ?? 0);
+		$tokenDelta = (int) ($categoryStats['totalTokens'] ?? 0);
+		if ($meta !== []) {
+			// So that metadata JSON cannot hold is refused before anything is written.
+			Payload::encodeTokenMeta($meta, self::TOKEN_LAYOUT_VERSION);
 		}
-		$this->transactional(function () use ($name, $category, $rows, $plan, $documentDelta, $tokenDelta, $encoded): void {
-			$this->applyDeltasInTransaction($name, $category, $rows, $plan, $documentDelta, $tokenDelta, $encoded);
+		$this->transactional(function () use ($name, $categories, $rows, $plan, $documentDelta, $tokenDelta, $meta, $storedMeta): void {
+			$trained = $this->applyDeltasInTransaction($name, $categories, $rows, $plan, $documentDelta, $tokenDelta, $meta !== []);
+			// Most writes change nothing in the metadata, and the copy read before the
+			// transaction is enough to see it: a category is only ever added to the order.
+			if (Payload::mergeTokenMeta($storedMeta, $meta, $trained) !== null) {
+				$merged = Payload::mergeTokenMeta($this->readMetaRow($name, true), $meta, $trained);
+				if ($merged !== null) {
+					$this->writeMetaRow($name, Payload::encodeTokenMeta($merged, self::TOKEN_LAYOUT_VERSION));
+				}
+			}
 		});
-		if ($rebuild && $mode !== self::HISTOGRAM_IMMEDIATE) {
-			// The model leaves its histograms to maintenance and has none yet: count them now,
-			// outside the write, the way maintenance would.
-			$this->rebuildTokenHistograms($name, $families);
-		}
 	}
 
 	/**
@@ -834,37 +1019,85 @@ class SqlStorage implements HistogramStorageInterface
 	 *
 	 * Locks are always taken in one order — the model's counters row when the histograms need
 	 * it, then the vocabulary rows of the document's tokens in sorted order, then the token
-	 * rows in sorted order, the category row, the counters row, and the histogram cells in
-	 * sorted order — so writers queue behind one another instead of deadlocking.
+	 * rows in sorted order, the category rows, the counters row, the histogram cells in sorted
+	 * order, and the metadata row — so writers queue behind one another instead of deadlocking.
 	 * @param string $name The model name.
-	 * @param string $category The category the document was filed under.
+	 * @param string[] $categories The categories the document was filed under.
 	 * @param array<string, array{0:int, 1:int}> $rows The count and document-count deltas, keyed by token storage key.
-	 * @param array{rowLocal:bool, locked:bool, rebuild:bool, journal:bool, families:string[], withdraws:bool} $plan How the
+	 * @param array{rowLocal:bool, locked:bool, rebuild:bool, journal:bool, families:string[]} $plan How the
 	 * histograms are kept for this write: moved from the written rows' own transitions, moved
-	 * under the model lock, recounted under it, or journalled for the folder; and whether any
-	 * document count goes down.
-	 * @param int $documentDelta The change in the category's document count.
-	 * @param int $tokenDelta The change in the category's token total.
-	 * @param ?string $encoded The JSON-encoded metadata to write, or null to leave it.
+	 * under the model lock, recounted under it, or journalled for the folder.
+	 * @param int $documentDelta The change in each category's document count.
+	 * @param int $tokenDelta The change in each category's token total.
+	 * @param bool $report Whether to find out which categories were trained.
+	 * @return array<string, bool> The categories a document was added to and that have documents
+	 * now, and whether each had none before; empty unless asked for.
 	 */
-	private function applyDeltasInTransaction(string $name, string $category, array $rows, array $plan, int $documentDelta, int $tokenDelta, ?string $encoded): void
+	private function applyDeltasInTransaction(string $name, array $categories, array $rows, array $plan, int $documentDelta, int $tokenDelta, bool $report): array
 	{
-		$keys = array_combine(array_map('strval', array_keys($rows)), array_map('strval', array_keys($rows)));
-		$before = [];
-		if ($plan['locked']) {
+		// A write that takes something away reads what there is before it decides, and one that
+		// takes documents away may empty a token out of the vocabulary, which is a decision
+		// about the token's rows in every category: it holds the token exclusively.
+		$added = [];
+		$taken = [];
+		foreach ($rows as $key => $delta) {
+			if ($delta[0] < 0 || $delta[1] < 0) {
+				$taken[(string) $key] = $delta;
+			} else {
+				$added[(string) $key] = $delta;
+			}
+		}
+		if ($plan['locked'] || ($taken !== [] && $this->getConnection()->getDriver() === 'sqlite')) {
+			// On SQLite a transaction that reads first cannot become the writer once another
+			// has written, so one that is going to read writes this first.
 			$this->lockModel($name);
 		}
-		$newTokens = $this->claimVocabulary($name, array_keys($rows), $plan['withdraws']);
+		$held = [];
+		if ($taken !== []) {
+			$held = array_fill_keys($this->lockVocabularyRows($name, array_map('strval', array_keys($rows)), true), true);
+		}
+		$newTokens = $this->claimVocabulary($name, array_keys($added), $taken !== []);
+		// A token outside the vocabulary has nothing to take away.
+		$taken = array_intersect_key($taken, $held);
+		$keys = array_combine(array_map('strval', array_keys($rows)), array_map('strval', array_keys($rows)));
+		$before = [];
 		if ($plan['locked'] && !$plan['rebuild']) {
 			$before = $this->selectTokenRows($name, $keys, true);
 		}
-		$transitions = $this->incrementTokenRows($name, $category, $rows, $plan['rowLocal']);
-		$this->incrementCategoryRow($name, $category, $documentDelta, $tokenDelta);
-		$this->incrementVocabularySize($name, $newTokens - $this->pruneVocabulary($name, $rows));
+		// The rows of one category after another, the same order in every writer.
+		$ordered = $categories;
+		sort($ordered, SORT_STRING);
+		$histogram = [];
+		$lost = [];
+		$emptied = [];
+		foreach ($ordered as $category) {
+			$transitions = $this->incrementTokenRows($name, $category, $added, $plan['rowLocal']);
+			[$lost[$category], $withdrawn] = $this->withdrawTokenRows($name, $category, $taken);
+			foreach ($withdrawn as $key => [$documentsBefore, $documentsAfter]) {
+				if ($documentsBefore > 0 && $documentsAfter === 0) {
+					$emptied[(string) $key] = true;
+				}
+			}
+			if ($plan['rowLocal']) {
+				$histogram += self::documentCountDelta($category, $transitions + $withdrawn);
+			}
+		}
+		$trained = [];
+		foreach ($ordered as $category) {
+			$this->incrementCategoryRow($name, $category, $documentDelta, $tokenDelta < 0 ? max($tokenDelta, -$lost[$category]) : $tokenDelta);
+		}
+		if ($report && $documentDelta > 0) {
+			// Read after the write, which holds the rows; in the order the caller gave.
+			foreach ($categories as $category) {
+				$sql = sprintf('SELECT doc_count FROM %s_categories WHERE model = :model AND category = :category', $this->table);
+				$trained[$category] = Payload::int($this->queryScalar($sql, [':model' => $name, ':category' => $category])) <= $documentDelta;
+			}
+		}
+		$this->incrementVocabularySize($name, $newTokens - $this->pruneVocabulary($name, array_map('strval', array_keys($emptied))));
 		if ($plan['rebuild']) {
 			$this->rebuildHistogramRows($name, $plan['families']);
 		} elseif ($plan['rowLocal']) {
-			$this->applyHistogramDelta($name, self::documentCountDelta($category, $transitions));
+			$this->applyHistogramDelta($name, $histogram);
 		} elseif ($plan['locked']) {
 			$this->applyHistogramDelta($name, TokenHistogram::delta($before, $this->selectTokenRows($name, $keys, true), $plan['families']));
 		} elseif ($plan['journal']) {
@@ -873,9 +1106,56 @@ class SqlStorage implements HistogramStorageInterface
 			// it announces becomes visible.
 			$this->markJournal($name, array_keys($keys));
 		}
-		if ($encoded !== null) {
-			$this->writeMetaRow($name, $encoded);
+		return $trained;
+	}
+
+	/**
+	 * Takes negative deltas from a category's token rows, each clamped at zero, and removes the
+	 * rows left with nothing.  The caller holds the tokens exclusively.
+	 * @param string $name The model name.
+	 * @param string $category The category name.
+	 * @param array<string, array{0:int, 1:int}> $rows The count and document-count deltas, keyed by token storage key.
+	 * @return array{0:int, 1:array<string, array{0:int, 1:int}>} The occurrences really taken
+	 * away, and the document count of each row before and after.
+	 */
+	private function withdrawTokenRows(string $name, string $category, array $rows): array
+	{
+		$lost = 0;
+		$transitions = [];
+		$emptied = [];
+		$table = $this->table . '_tokens';
+		$keys = array_combine(array_map('strval', array_keys($rows)), array_map('strval', array_keys($rows)));
+		$current = $keys === [] ? [] : $this->selectTokenRows($name, $keys, true, '_tokens', $category);
+		foreach ($rows as $key => [$count, $docCount]) {
+			$key = (string) $key;
+			$stats = $current[$key][$category] ?? null;
+			if ($stats === null) {
+				continue;
+			}
+			$count = max($count, -$stats['count']);
+			$docCount = max($docCount, -$stats['docCount']);
+			$lost -= min(0, $count);
+			$transitions[$key] = [$stats['docCount'], $stats['docCount'] + $docCount];
+			if ($stats['count'] + $count === 0 && $stats['docCount'] + $docCount === 0) {
+				$emptied[] = $key;
+				continue;
+			}
+			$sql = sprintf('UPDATE %s SET cnt = cnt + :c, doccnt = doccnt + :d WHERE model = :model AND token = :token AND category = :category', $table);
+			$this->getConnection()->execute($sql, [':c' => $count, ':d' => $docCount, ':model' => $name, ':token' => $key, ':category' => $category]);
 		}
+		foreach (array_chunk($emptied, self::TOKEN_CHUNK) as $chunk) {
+			$parameters = [':model' => $name, ':category' => $category];
+			foreach ($chunk as $index => $key) {
+				$parameters[':t' . $index] = $key;
+			}
+			$sql = sprintf(
+				'DELETE FROM %s WHERE model = :model AND category = :category AND token IN (%s)',
+				$table,
+				implode(', ', array_map(static fn (int $index): string => ':t' . $index, array_keys($chunk)))
+			);
+			$this->getConnection()->execute($sql, $parameters);
+		}
+		return [$lost, $transitions];
 	}
 
 	/**
@@ -906,8 +1186,8 @@ class SqlStorage implements HistogramStorageInterface
 	 * each see the other's row still alive and neither removes the token (or, on MySQL, each
 	 * waits for the other's row and one is killed).
 	 *
-	 * Existing rows are locked before the insert when the hold is exclusive, so that a lock is
-	 * never upgraded from the shared one MySQL's insert-ignore leaves on a duplicate.  A row
+	 * When the hold is exclusive the caller has locked the existing rows already, so that a lock
+	 * is never upgraded from the shared one MySQL's insert-ignore leaves on a duplicate.  A row
 	 * that another writer removed between the insert and the lock is inserted again.
 	 * @param string $name The model name.
 	 * @param array<int, int|string> $keys The token storage keys, in sorted order.
@@ -917,9 +1197,6 @@ class SqlStorage implements HistogramStorageInterface
 	private function claimVocabulary(string $name, array $keys, bool $exclusive): int
 	{
 		$keys = array_map('strval', $keys);
-		if ($exclusive) {
-			$this->lockVocabularyRows($name, $keys, true);
-		}
 		$inserted = 0;
 		$pending = $keys;
 		for ($pass = 0; $pending !== [] && $pass < self::MAX_WRITE_ATTEMPTS; $pass++) {
@@ -980,6 +1257,7 @@ class SqlStorage implements HistogramStorageInterface
 	public function loadTokenHistograms(string $name, array $families): array
 	{
 		$this->ensureTokenMode();
+		$this->assertName($name);
 		$families = TokenHistogram::families($families);
 		if ($families === []) {
 			return [];
@@ -1061,9 +1339,7 @@ class SqlStorage implements HistogramStorageInterface
 			$this->deleteModelRows($name, ['_journal', '_folded']);
 		}
 		// Re-read inside the transaction: a trainer may have rewritten the metadata meanwhile.
-		$meta = $this->load($name) ?? $meta;
-		$meta['histograms'] = $families;
-		$this->writeMetaRow($name, Payload::encodeTokenMeta($meta, self::TOKEN_LAYOUT_VERSION));
+		$this->updateMeta($name, static fn (array $stored): array => ['histograms' => $families] + $stored);
 		return $cells;
 	}
 
@@ -1131,6 +1407,7 @@ class SqlStorage implements HistogramStorageInterface
 	public function getPendingTokenCount(string $name): int
 	{
 		$this->ensureTokenMode();
+		$this->assertName($name);
 		$sql = sprintf('SELECT COUNT(*) FROM %s_journal WHERE model = :model', $this->table);
 		$parameters = [':model' => $name];
 		return Payload::int($this->queryScalar($sql, $parameters));
@@ -1200,13 +1477,12 @@ class SqlStorage implements HistogramStorageInterface
 		if (self::effectiveMode($families, $meta) === self::HISTOGRAM_DEFERRED) {
 			$this->maintainTokenHistograms($name);
 		}
-		$meta = $this->load($name) ?? $meta;
 		$meta['histogramMode'] = $mode;
-		$this->transactional(function () use ($name, $families, $meta): void {
-			$this->writeMetaRow($name, Payload::encodeTokenMeta($meta, self::TOKEN_LAYOUT_VERSION));
+		$this->transactional(function () use ($name, $families, $meta, $mode): void {
 			if ($families !== []) {
 				$this->rebuildInTransaction($name, $families, $meta);
 			}
+			$this->updateMeta($name, static fn (array $stored): array => ['histogramMode' => $mode] + $stored);
 		});
 	}
 
@@ -1629,7 +1905,7 @@ class SqlStorage implements HistogramStorageInterface
 			throw new InvalidValueException('bayesian_storage_layout_unsupported', $name, (string) $version, (string) self::TOKEN_LAYOUT_VERSION);
 		}
 		if ($version < self::TOKEN_LAYOUT_VERSION) {
-			$this->upgradeLayout($name, $meta);
+			$this->upgradeLayout($name);
 		}
 		$this->layoutChecked[$name] = true;
 	}
@@ -1640,19 +1916,22 @@ class SqlStorage implements HistogramStorageInterface
 	 * counters are computed from the rows, and the metadata is stamped.  Idempotent, so a run
 	 * that was interrupted is simply finished by the next.
 	 * @param string $name The model name.
-	 * @param array<string, mixed> $meta The model's current metadata.
 	 */
-	private function upgradeLayout(string $name, array $meta): void
+	private function upgradeLayout(string $name): void
 	{
-		$connection = $this->getConnection();
 		$tokens = $this->table . '_tokens';
-		$connection->begin();
-		try {
+		$this->transactional(function () use ($name, $tokens): void {
+			$this->lockModel($name);
+			$meta = $this->readMetaRow($name, true);
+			if ($meta === null || Payload::int($meta['layoutVersion'] ?? null, 1) >= self::TOKEN_LAYOUT_VERSION) {
+				// Another process has deleted it, or done this and may have trained it since.
+				return;
+			}
 			$sql = sprintf('SELECT DISTINCT token FROM %s WHERE model = :model AND LENGTH(token) > %d', $tokens, self::MAX_TOKEN_LENGTH);
 			$parameters = [':model' => $name];
 			foreach ($this->getConnection()->query($sql, $parameters) as $row) {
 				$token = (string) $row['token'];
-				$key = self::encodeToken($token);
+				$key = $this->encodeToken($token);
 				if ($key === $token) {
 					continue;
 				}
@@ -1668,24 +1947,12 @@ class SqlStorage implements HistogramStorageInterface
 			$parameters = [':model' => $name];
 			$this->getConnection()->execute($sql, $parameters);
 
-			$sql = sprintf('DELETE FROM %s_counters WHERE model = :model', $this->table);
-			$parameters = [':model' => $name];
-			$this->getConnection()->execute($sql, $parameters);
-			$sql = sprintf(
-				'INSERT INTO %1$s_counters (model, vocabulary_size) VALUES (:model, (SELECT COUNT(*) FROM %1$s_vocab WHERE model = :m2))',
-				$this->table
-			);
+			$sql = sprintf('UPDATE %1$s_counters SET vocabulary_size = (SELECT COUNT(*) FROM %1$s_vocab WHERE model = :m2) WHERE model = :model', $this->table);
 			$parameters = [':model' => $name, ':m2' => $name];
 			$this->getConnection()->execute($sql, $parameters);
 
 			$this->writeMetaRow($name, Payload::encodeTokenMeta($meta, self::TOKEN_LAYOUT_VERSION));
-			$connection->commit();
-		} catch (\Throwable $e) {
-			if ($connection->inTransaction()) {
-				$connection->rollBack();
-			}
-			throw $e;
-		}
+		});
 	}
 
 	/**
@@ -1776,7 +2043,8 @@ class SqlStorage implements HistogramStorageInterface
 	}
 
 	/**
-	 * Adds deltas to a category's token rows, inserting rows that do not exist yet.
+	 * Adds deltas, none of them negative, to a category's token rows, inserting rows that do
+	 * not exist yet.
 	 * @param string $name The model name.
 	 * @param string $category The category name.
 	 * @param array<string, array{0:int, 1:int}> $rows The count and document-count deltas, keyed by token storage key.
@@ -1790,37 +2058,28 @@ class SqlStorage implements HistogramStorageInterface
 		$transitions = [];
 		foreach (array_chunk($rows, self::ROW_CHUNK, true) as $batch) {
 			$values = [];
-			$bind = [];
+			$parameters = [];
 			$index = 0;
 			foreach ($batch as $key => [$count, $docCount]) {
 				$values[] = sprintf('(:m%1$d, :t%1$d, :c%1$d, :n%1$d, :d%1$d)', $index);
-				$bind[':m' . $index] = $name;
-				$bind[':t' . $index] = (string) $key;
-				$bind[':c' . $index] = $category;
-				// A row that does not exist yet starts at the clamped delta, never below zero.
-				$bind[':n' . $index] = max(0, $count);
-				$bind[':d' . $index] = max(0, $docCount);
+				$parameters[':m' . $index] = $name;
+				$parameters[':t' . $index] = (string) $key;
+				$parameters[':c' . $index] = $category;
+				$parameters[':n' . $index] = $count;
+				$parameters[':d' . $index] = $docCount;
 				$index++;
 			}
 			$sql = $this->upsertIncrementSql($table, ['model', 'token', 'category'], ['cnt', 'doccnt'], implode(', ', $values));
-			$parameters = [];
-			foreach ($bind as $placeholder => $value) {
-				$parameters[$placeholder] = $value;
-			}
-			// The bound values are the clamped inserts; the update branch adds the raw deltas.
-			// Both cannot come from one bind, so rows with a negative delta are re-applied as
-			// an update when the row already existed.
 			$this->getConnection()->execute($sql, $parameters);
 			if ($trackDocuments) {
-				// The upsert holds this transaction's lock on every row of the batch, and has
-				// added the positive deltas but not the negative ones.  Read now, the rows give
-				// both ends of each transition exactly, whatever other writers are doing.
+				// The upsert holds this transaction's lock on every row of the batch.  Read now,
+				// the rows give both ends of each transition exactly, whatever other writers
+				// are doing.
 				foreach ($this->selectLockedDocumentCounts($name, $category, array_keys($batch)) as $key => $current) {
-					$docCount = $batch[$key][1];
-					$transitions[$key] = $docCount >= 0 ? [$current - $docCount, $current] : [$current, max(0, $current + $docCount)];
+					// A table with prado-bayesian's collation may answer with another spelling.
+					$transitions[$key] = [$current - ($batch[$key][1] ?? 0), $current];
 				}
 			}
-			$this->applyNegativeDeltas($name, $category, $batch);
 		}
 		return $transitions;
 	}
@@ -1885,33 +2144,6 @@ class SqlStorage implements HistogramStorageInterface
 	}
 
 	/**
-	 * Applies the negative token deltas of a batch as plain clamped updates.
-	 *
-	 * The multi-row upsert binds each value once, and an insert must never create a negative
-	 * row, so it binds the clamped value; the rows that already existed then still need the
-	 * negative delta applied.
-	 * @param string $name The model name.
-	 * @param string $category The category name.
-	 * @param array<string, array{0:int, 1:int}> $batch The deltas, keyed by token storage key.
-	 */
-	private function applyNegativeDeltas(string $name, string $category, array $batch): void
-	{
-		$greatest = $this->getConnection()->getDriver() === 'sqlite' ? 'MAX' : 'GREATEST';
-		foreach ($batch as $key => [$count, $docCount]) {
-			if ($count >= 0 && $docCount >= 0) {
-				continue;
-			}
-			$sql = sprintf(
-				'UPDATE %s_tokens SET cnt = %2$s(cnt + :c, 0), doccnt = %2$s(doccnt + :d, 0) WHERE model = :model AND token = :token AND category = :category',
-				$this->table,
-				$greatest
-			);
-			$parameters = [':c' => min(0, $count), ':d' => min(0, $docCount), ':model' => $name, ':token' => (string) $key, ':category' => $category];
-			$this->getConnection()->execute($sql, $parameters);
-		}
-	}
-
-	/**
 	 * Adds deltas to one category's scalars, inserting the row when the category is new.
 	 * @param string $name The model name.
 	 * @param string $category The category name.
@@ -1938,13 +2170,13 @@ class SqlStorage implements HistogramStorageInterface
 	}
 
 	/**
-	 * Drops from the vocabulary table every token of the batch that no category's documents
-	 * contain any more, after a negative document-count delta.
+	 * Drops from the vocabulary table the given tokens that no category's documents contain any
+	 * more.
 	 * @param string $name The model name.
-	 * @param array<string, array{0:int, 1:int}> $rows The deltas, keyed by token storage key.
+	 * @param string[] $keys The storage keys of the tokens a category's documents stopped containing.
 	 * @return int How many tokens left the vocabulary.
 	 */
-	private function pruneVocabulary(string $name, array $rows): int
+	private function pruneVocabulary(string $name, array $keys): int
 	{
 		$pruned = 0;
 		$sql = sprintf(
@@ -1952,40 +2184,33 @@ class SqlStorage implements HistogramStorageInterface
 				. ' AND NOT EXISTS (SELECT 1 FROM %1$s_tokens WHERE model = :m2 AND token = :t2 AND doccnt > 0)',
 			$this->table
 		);
-		foreach ($rows as $key => [, $docCount]) {
-			if ($docCount >= 0) {
-				continue;
-			}
-			$parameters = [':model' => $name, ':token' => (string) $key, ':m2' => $name, ':t2' => (string) $key];
+		foreach ($keys as $key) {
+			$parameters = [':model' => $name, ':token' => $key, ':m2' => $name, ':t2' => $key];
 			$pruned += (int) $this->getConnection()->execute($sql, $parameters);
 		}
 		return $pruned;
 	}
 
 	/**
-	 * Adds deltas to one keyed row of counters, clamping each counter at zero.
+	 * Adds deltas to one keyed row of counters, clamping each counter at zero.  The row is
+	 * inserted when it does not exist, unless there is only something to take away.
 	 * @param string $table The table.
 	 * @param array<string, string> $keys The key columns and their values.
 	 * @param array<string, int> $deltas The counter columns and their deltas.
 	 */
 	private function incrementCounterRow(string $table, array $keys, array $deltas): void
 	{
-		$placeholders = [];
-		$bind = [];
-		foreach ($keys as $column => $value) {
-			$placeholders[] = ':' . $column;
-			$bind[':' . $column] = $value;
+		if (max($deltas) > 0 || min($deltas) === 0) {
+			$parameters = [];
+			foreach ($keys as $column => $value) {
+				$parameters[':' . $column] = $value;
+			}
+			foreach ($deltas as $column => $delta) {
+				$parameters[':' . $column] = max(0, $delta);
+			}
+			$sql = $this->upsertIncrementSql($table, array_keys($keys), array_keys($deltas), '(' . implode(', ', array_keys($parameters)) . ')');
+			$this->getConnection()->execute($sql, $parameters);
 		}
-		foreach ($deltas as $column => $delta) {
-			$placeholders[] = ':' . $column;
-			$bind[':' . $column] = max(0, $delta);
-		}
-		$sql = $this->upsertIncrementSql($table, array_keys($keys), array_keys($deltas), '(' . implode(', ', $placeholders) . ')');
-		$parameters = [];
-		foreach ($bind as $placeholder => $value) {
-			$parameters[$placeholder] = $value;
-		}
-		$this->getConnection()->execute($sql, $parameters);
 		$negative = array_filter($deltas, static fn (int $delta): bool => $delta < 0);
 		if ($negative === []) {
 			return;
@@ -2099,7 +2324,7 @@ class SqlStorage implements HistogramStorageInterface
 	 */
 	public function setTable(string $value): void
 	{
-		if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $value) !== 1 || strlen($value) > self::MAX_TABLE_LENGTH) {
+		if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D', $value) !== 1 || strlen($value) > self::MAX_TABLE_LENGTH) {
 			throw new InvalidValueException('bayesian_storage_table_invalid', $value);
 		}
 		$this->table = $value;

@@ -5,11 +5,13 @@ namespace Belisoful\Bayesian\Test\Unit\Storage;
 use Belisoful\Bayesian\Classifier\BernoulliNaiveBayes;
 use Belisoful\Bayesian\Classifier\ComplementNaiveBayes;
 use Belisoful\Bayesian\Classifier\NaiveBayesClassifier;
+use Belisoful\Bayesian\Exception\ConfigurationException;
 use Belisoful\Bayesian\Exception\InvalidOperationException;
 use Belisoful\Bayesian\Exception\InvalidValueException;
 use Belisoful\Bayesian\Storage\RedisStorage;
 use Belisoful\Bayesian\Test\Support\Backends;
 use Belisoful\Bayesian\Test\Support\VariantIncrementalTests;
+use Belisoful\Bayesian\TrainingSet;
 use Belisoful\Bayesian\Vocabulary\LazyVocabulary;
 use PHPUnit\Framework\TestCase;
 
@@ -339,7 +341,7 @@ class RedisTokenStorageTest extends TestCase
 		}
 	}
 
-	public function testAStorageBackedModelCannotBeSavedBack()
+	public function testSavingALoadedModelStoresItsSettingsAndLeavesTheCounts()
 	{
 		$storage = $this->storage();
 		$source = new NaiveBayesClassifier();
@@ -350,9 +352,47 @@ class RedisTokenStorageTest extends TestCase
 		$loaded = new NaiveBayesClassifier();
 		$loaded->setStorage($storage);
 		$loaded->load('m');
+		$source->load('m');
+		$source->trainOne('spam', 'cheap');
+		$heldOut = new TrainingSet();
+		$heldOut->add('spam', 'cheap pills now');
+		$heldOut->add('ham', 'project meeting agenda');
+		$loaded->calibrate($heldOut);
+		$loaded->save();
+
+		$meta = $storage->loadTokenMeta('m');
+		self::assertNotNull($meta['calibration']);
+		self::assertSame(7, $meta['totalDocuments'], 'a document trained in between is kept');
+		$source->trainOne('ham', 'agenda');
+		self::assertNotNull($storage->loadTokenMeta('m')['calibration'], 'training by a process that loaded before does not undo it');
+
+		$storage->delete('m');
+		try {
+			$loaded->save();
+			self::fail('expected exception');
+		} catch (ConfigurationException $e) {
+			self::assertSame('bayesian_classifier_model_missing', $e->getErrorCode());
+		}
+	}
+
+	public function testAStorageBackedModelCannotBeSavedElsewhere()
+	{
+		// Writing the model out means reading all of it, which is the one thing this vocabulary
+		// cannot do.
+		$storage = $this->storage();
+		$source = new NaiveBayesClassifier();
+		$source->setStorage($storage);
+		$source->setName('m');
+		$this->train($source)->save();
+
+		$loaded = new NaiveBayesClassifier();
+		$loaded->setStorage($storage);
+		$loaded->load('m');
+		$loaded->setName('other');
 		$this->expectException(InvalidOperationException::class);
 		$loaded->save();
 	}
+
 
 	public function testListSpansBothModelsInTheSameKeyspace()
 	{
@@ -442,7 +482,7 @@ class RedisTokenStorageTest extends TestCase
 		$rows = $storage->loadTokens('m', ['cheap']);
 		self::assertSame(['count' => 0, 'docCount' => 0], $rows['cheap']['spam'] ?? ['count' => 0, 'docCount' => 0], 'clamped at zero');
 		$categories = $storage->loadTokenCategories('m');
-		self::assertSame(['documentCount' => 0, 'totalTokens' => 0], $categories['spam']);
+		self::assertSame(['documentCount' => 0, 'totalTokens' => 1], $categories['spam'], 'the total loses what the tokens lost');
 		$meta = $storage->loadTokenMeta('m');
 		self::assertSame(1, $meta['totalDocuments']);
 		self::assertSame(3, $meta['vocabularySize'], 'a token no document contains any more leaves the vocabulary');

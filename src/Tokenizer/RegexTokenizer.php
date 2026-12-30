@@ -27,7 +27,7 @@ use Belisoful\Bayesian\Exception\InvalidValueException;
  * When the pattern matches nothing the result is empty.  Include the `u` modifier for
  * non-ASCII text, otherwise multibyte characters split into byte fragments.
  *
- * Invalid UTF-8 in the input is replaced by U+FFFD before matching, and a pattern that fails
+ * Invalid UTF-8 in the input is replaced before matching, and a pattern that fails
  * to run (backtrack limit, invalid pattern) throws instead of silently returning no tokens.
  *
  * @author Brad Anderson <belisoful@icloud.com>
@@ -68,7 +68,7 @@ class RegexTokenizer implements TokenizerInterface
 			if ($token === '') {
 				continue;
 			}
-			$tokens[] = $this->lowercase ? (string) mb_strtolower($token) : $token;
+			$tokens[] = $this->lowercase ? (string) mb_strtolower($token, 'UTF-8') : $token;
 		}
 		return $tokens;
 	}

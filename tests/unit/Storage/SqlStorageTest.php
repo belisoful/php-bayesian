@@ -177,7 +177,7 @@ class SqlStorageTest extends TestCase
 		$storage = $this->newStorage();
 		$sql = $storage->getCreateTableSql('mysql');
 		self::assertStringContainsString('CREATE TABLE IF NOT EXISTS bayesian_models', $sql);
-		self::assertStringContainsString('VARCHAR(191)', $sql);
+		self::assertStringContainsString('VARBINARY(764)', $sql);
 		self::assertStringContainsString('LONGTEXT', $sql);
 		self::assertStringContainsString('BIGINT', $sql);
 	}
@@ -330,5 +330,11 @@ class SqlStorageTest extends TestCase
 		$this->assertServerRoundTrip(
 			$this->serverStorage('pgsql')
 		);
+	}
+
+	public function testATableNameEndsAtItsEnd()
+	{
+		$this->expectException(InvalidValueException::class);
+		$this->newStorage()->setTable("models\n");
 	}
 }

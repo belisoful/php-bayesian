@@ -76,26 +76,4 @@ class RedisTokenEncodingTest extends TestCase
 	{
 		self::assertSame([], $this->invoke('parseTokenHash', [[]]));
 	}
-
-	public function testLegacyCategoryScalarsUnpack()
-	{
-		// Layout 1 (0.1.0) packed a category's scalars as "docs:tokens"; the upgrade path still
-		// has to read that form.
-		self::assertSame(
-			['documentCount' => 12, 'totalTokens' => 340],
-			$this->invoke('unpackCategoryScalars', ['12:340'])
-		);
-		self::assertSame(
-			['documentCount' => 0, 'totalTokens' => 0],
-			$this->invoke('unpackCategoryScalars', ['0:0'])
-		);
-	}
-
-	public function testUnpackToleratesAMalformedScalar()
-	{
-		self::assertSame(
-			['documentCount' => 5, 'totalTokens' => 0],
-			$this->invoke('unpackCategoryScalars', ['5'])
-		);
-	}
 }

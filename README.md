@@ -75,6 +75,14 @@ In token mode each word is a row and training is an atomic increment, so web req
 workers can train one model together. In the default payload mode the model is one row and the
 last save wins. [Storage](docs/storage.md) compares them.
 
+## Documents from outsiders
+
+The author of a document chooses its size and its words, so both have limits: 1 MiB of text
+(`setMaxDocumentBytes()`) and 10,000 different words (`setMaxDocumentTokens()`). A larger one throws
+`bayesian_document_too_large`; `0` lifts a limit. [Limits](docs/concepts.md#limits-on-a-document)
+says what they protect, and when
+to lower the first: character n-grams of 1 MiB need more than PHP's usual 128 MB of memory.
+
 ## Tags
 
 ```php
@@ -114,7 +122,7 @@ as `bayesian_classifier_not_trained`. Each also extends the SPL exception that f
 
 | Exception | Extends | When |
 |---|---|---|
-| `InvalidValueException` | `InvalidArgumentException` | A value, or a saved model, that cannot be used |
+| `InvalidValueException` | `InvalidArgumentException` | A value, a document or a saved model that cannot be used |
 | `InvalidOperationException` | `LogicException` | A call that does not fit the object's state |
 | `ConfigurationException` | `RuntimeException` | A missing name, storage, extension or server |
 | `StorageException` | `RuntimeException` | A read or write that failed |

@@ -47,7 +47,7 @@ class PdoConnection implements ConnectionInterface
 	 * @param array<int, mixed> $options The PDO options, for a DSN.
 	 * @throws ConfigurationException When ext-pdo is missing.
 	 */
-	public function __construct(\PDO|string $connection, private ?string $username = null, #[\SensitiveParameter] private ?string $password = null, private array $options = [])
+	public function __construct(#[\SensitiveParameter] \PDO|string $connection, private ?string $username = null, #[\SensitiveParameter] private ?string $password = null, private array $options = [])
 	{
 		if ($connection instanceof \PDO) {
 			$this->pdo = $connection;
@@ -57,6 +57,15 @@ class PdoConnection implements ConnectionInterface
 			throw new ConfigurationException('bayesian_storage_pdo_missing');
 		}
 		$this->dsn = $connection;
+	}
+
+	/**
+	 * Leaves the credentials out of what `var_dump()`, `print_r()` and error pages show.
+	 * @return array<string, mixed> The state to show.
+	 */
+	public function __debugInfo(): array
+	{
+		return ['driver' => strstr($this->dsn, ':', true) ?: null, 'open' => $this->pdo !== null, 'active' => $this->active];
 	}
 
 	/**
@@ -78,7 +87,9 @@ class PdoConnection implements ConnectionInterface
 			try {
 				$this->pdo = new \PDO($this->dsn, $this->username, $this->password, $this->options + [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
 			} catch (\PDOException $e) {
-				throw new ConfigurationException('bayesian_storage_pdo_connect_failed', $e->getMessage(), $e);
+				// Without the PDOException, whose trace holds the DSN and with it, on
+				// PostgreSQL, the password; its message says all there is.
+				throw new ConfigurationException('bayesian_storage_pdo_connect_failed', $e->getMessage());
 			}
 		}
 		return $this->pdo;
@@ -115,7 +126,12 @@ class PdoConnection implements ConnectionInterface
 	public function query(string $sql, array $parameters = []): array
 	{
 		$statement = $this->run($sql, $parameters);
-		return $this->checked(static fn () => $statement->fetchAll(\PDO::FETCH_ASSOC), $statement);
+		$rows = $this->checked(static fn () => $statement->fetchAll(\PDO::FETCH_ASSOC), $statement);
+		if ($this->getPdo()->getAttribute(\PDO::ATTR_CASE) === \PDO::CASE_UPPER) {
+			// A PDO handed in may be set to change the names of the columns.
+			$rows = array_map(static fn (array $row): array => array_change_key_case($row, CASE_LOWER), $rows);
+		}
+		return $rows;
 	}
 
 	/**

@@ -5,14 +5,17 @@ namespace Belisoful\Bayesian\Test\Unit\Storage;
 use Belisoful\Bayesian\Classifier\BernoulliNaiveBayes;
 use Belisoful\Bayesian\Classifier\ComplementNaiveBayes;
 use Belisoful\Bayesian\Classifier\NaiveBayesClassifier;
+use Belisoful\Bayesian\Exception\ConfigurationException;
 use Belisoful\Bayesian\Exception\InvalidOperationException;
 use Belisoful\Bayesian\Exception\InvalidValueException;
 use Belisoful\Bayesian\Storage\Sql\PdoConnection;
 use Belisoful\Bayesian\Storage\SqlStorage;
+use Belisoful\Bayesian\Tagger;
 use Belisoful\Bayesian\Test\Support\Backends;
 use Belisoful\Bayesian\Test\Support\ObservedConnection;
 use Belisoful\Bayesian\Test\Support\VariantIncrementalTests;
 use Belisoful\Bayesian\TokenHistogram;
+use Belisoful\Bayesian\TrainingSet;
 use Belisoful\Bayesian\Vocabulary\LazyVocabulary;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -374,7 +377,41 @@ class SqlTokenStorageTest extends TestCase
 		}
 	}
 
-	public function testAStorageBackedModelCannotBeSavedBack()
+	public function testSavingALoadedModelStoresItsSettingsAndLeavesTheCounts()
+	{
+		$storage = $this->storage();
+		$source = new NaiveBayesClassifier();
+		$source->setStorage($storage);
+		$source->setName('m');
+		$this->train($source)->save();
+
+		$loaded = new NaiveBayesClassifier();
+		$loaded->setStorage($storage);
+		$loaded->load('m');
+		$source->load('m');
+		$source->trainOne('spam', 'cheap');
+		$heldOut = new TrainingSet();
+		$heldOut->add('spam', 'cheap pills now');
+		$heldOut->add('ham', 'project meeting agenda');
+		$loaded->calibrate($heldOut);
+		$loaded->save();
+
+		$meta = $storage->loadTokenMeta('m');
+		self::assertNotNull($meta['calibration']);
+		self::assertSame(7, $meta['totalDocuments'], 'a document trained in between is kept');
+		$source->trainOne('ham', 'agenda');
+		self::assertNotNull($storage->loadTokenMeta('m')['calibration'], 'training by a process that loaded before does not undo it');
+
+		$storage->delete('m');
+		try {
+			$loaded->save();
+			self::fail('expected exception');
+		} catch (ConfigurationException $e) {
+			self::assertSame('bayesian_classifier_model_missing', $e->getErrorCode());
+		}
+	}
+
+	public function testAStorageBackedModelCannotBeSavedElsewhere()
 	{
 		// Writing the model out means reading all of it, which is the one thing this vocabulary
 		// cannot do.
@@ -387,10 +424,11 @@ class SqlTokenStorageTest extends TestCase
 		$loaded = new NaiveBayesClassifier();
 		$loaded->setStorage($storage);
 		$loaded->load('m');
-
+		$loaded->setName('other');
 		$this->expectException(InvalidOperationException::class);
 		$loaded->save();
 	}
+
 	public function testTwoLoadedInstancesTrainingTheSameModelLoseNoCounts()
 	{
 		// Two web requests (or a request and a worker) each load the model, then each train one
@@ -454,8 +492,7 @@ class SqlTokenStorageTest extends TestCase
 
 	public function testApplyDeltasAcceptsNegativeDeltasClampedAtZero()
 	{
-		// An "untrain" needs to subtract.  A count can never go below zero, and removing a
-		// document never shrinks the vocabulary: a token that was seen stays seen.
+		// An "untrain" needs to subtract.  A count can never go below zero.
 		$storage = $this->storage();
 		$source = new NaiveBayesClassifier();
 		$source->setStorage($storage);
@@ -472,9 +509,7 @@ class SqlTokenStorageTest extends TestCase
 
 		$storage->applyDeltas('m', 'spam', ['cheap' => ['count' => -10, 'docCount' => -10], 'pills' => ['count' => -10, 'docCount' => -10]], [], ['documentCount' => -10, 'totalTokens' => -10]);
 		$rows = $storage->loadTokens('m', ['cheap', 'pills']);
-		self::assertSame(0, $rows['cheap']['spam']['count'], 'clamped at zero');
-		self::assertSame(0, $rows['cheap']['spam']['docCount']);
-		self::assertSame(0, $rows['pills']['spam']['count']);
+		self::assertSame([], $rows, 'a row left with nothing is removed');
 		$categories = $storage->loadTokenCategories('m');
 		self::assertSame(0, $categories['spam']['documentCount']);
 		self::assertSame(0, $categories['spam']['totalTokens']);
@@ -938,5 +973,70 @@ class SqlTokenStorageTest extends TestCase
 		$loaded->trainOne('spam', 'cheap');
 		self::assertSame([1, 1], [$connection->commits, $connection->rollBacks]);
 		self::assertSame(2, $storage->loadTokens('m', ['cheap'])['cheap']['spam']['count']);
+	}
+
+	public function testAFailureWhileDeletingLeavesTheModelWhole()
+	{
+		$storage = $this->storage();
+		$source = new NaiveBayesClassifier();
+		$source->setStorage($storage);
+		$source->setName('m');
+		$this->train($source)->save();
+		$before = $storage->loadTokenCategories('m');
+		$connection = $storage->getConnection();
+		self::assertInstanceOf(ObservedConnection::class, $connection);
+		$connection->refuse = static fn (string $sql): bool => str_starts_with($sql, 'DELETE') && str_contains($sql, '_vocab');
+		try {
+			$storage->delete('m');
+			self::fail('expected exception');
+		} catch (\RuntimeException) {
+			$connection->refuse = null;
+		}
+		self::assertTrue($storage->exists('m'));
+		self::assertSame($before, $storage->loadTokenCategories('m'));
+		self::assertNotSame([], $storage->loadTokens('m', ['cheap']));
+	}
+
+	public function testAReadThatFailsAfterTheCommitDoesNotLookLikeAFailedWrite()
+	{
+		// A caller repeats a failed training call, and the document would count twice.
+		$storage = $this->storage();
+		$source = new NaiveBayesClassifier();
+		$source->setStorage($storage);
+		$source->setName('m');
+		$this->train($source)->save();
+		$source->load('m');
+		$connection = $storage->getConnection();
+		self::assertInstanceOf(ObservedConnection::class, $connection);
+		$commits = $connection->commits;
+		$connection->refuse = static fn (): bool => $connection->commits > $commits;
+		$source->trainOne('spam', 'cheap');
+		$connection->refuse = null;
+		self::assertSame(7, $source->getVocabulary()->getTotalDocuments());
+	}
+
+	public function testATaggerWhoseWriteFailsMidwayCountsTheDocumentNowhere()
+	{
+		$storage = $this->storage();
+		$tagger = new Tagger();
+		$tagger->getClassifier()->setStorage($storage);
+		$tagger->getClassifier()->setName('t');
+		$tagger->train(['php'], 'elephant code');
+		$tagger->getClassifier()->save();
+		$tagger->getClassifier()->load('t');
+		$before = $storage->loadTokenCategories('t');
+		$connection = $storage->getConnection();
+		self::assertInstanceOf(ObservedConnection::class, $connection);
+		$writes = 0;
+		$connection->refuse = static function (string $sql) use (&$writes): bool {
+			return str_starts_with($sql, 'INSERT') && str_contains($sql, '_categories') && ++$writes === 3;
+		};
+		try {
+			$tagger->train(['php', 'sql'], 'select code');
+			self::fail('expected exception');
+		} catch (\RuntimeException) {
+			$connection->refuse = null;
+		}
+		self::assertSame($before, $storage->loadTokenCategories('t'));
 	}
 }

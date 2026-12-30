@@ -188,23 +188,6 @@ class Tagger implements TaggerInterface
 	}
 
 	/**
-	 * Tokenizes a document once, so every category it is trained under sees the same tokens.
-	 * @param string|string[] $document The document.
-	 * @return string[] The tokens.
-	 */
-	private function tokens($document): array
-	{
-		if (is_array($document)) {
-			$tokens = [];
-			foreach ($document as $token) {
-				$tokens[] = (string) $token;
-			}
-			return $tokens;
-		}
-		return $this->classifier->getTokenizer()->tokenize((string) $document);
-	}
-
-	/**
 	 * Validates and de-duplicates a label list.
 	 * @param string[] $labels The labels.
 	 * @throws InvalidValueException When a label is empty or is the background category.
@@ -223,13 +206,14 @@ class Tagger implements TaggerInterface
 			}
 			$out[$label] = true;
 		}
-		return array_keys($out);
+		return array_map('strval', array_keys($out));
 	}
 
 	/**
 	 * Records a training document under each of its labels and under the background
 	 * category.  An empty label list is a valid document: it is a negative example for every
-	 * label, and teaches the model the words that mean nothing.
+	 * label, and teaches the model the words that mean nothing.  The document is recorded under
+	 * all of them or, when anything fails, under none.
 	 * @param string[] $labels The document's labels.
 	 * @param string|string[] $document The document (text or pre-tokenized).
 	 * @throws InvalidValueException When a label is empty or is the background category.
@@ -237,11 +221,9 @@ class Tagger implements TaggerInterface
 	public function train(array $labels, $document): void
 	{
 		$labels = $this->labels($labels);
-		$tokens = $this->tokens($document);
-		foreach ($labels as $label) {
-			$this->classifier->trainOne($label, $tokens);
-		}
-		$this->classifier->trainOne($this->backgroundCategory, $tokens);
+		// One write: a document counted under a label but not in the background would leave the
+		// label with more than the whole.
+		$this->classifier->trainInto([...$labels, $this->backgroundCategory], $document);
 	}
 
 	/**
@@ -254,11 +236,7 @@ class Tagger implements TaggerInterface
 	public function untrain(array $labels, $document): void
 	{
 		$labels = $this->labels($labels);
-		$tokens = $this->tokens($document);
-		foreach ($labels as $label) {
-			$this->classifier->untrainOne($label, $tokens);
-		}
-		$this->classifier->untrainOne($this->backgroundCategory, $tokens);
+		$this->classifier->untrainFrom([...$labels, $this->backgroundCategory], $document);
 	}
 
 	/**
@@ -275,7 +253,7 @@ class Tagger implements TaggerInterface
 		if ($background === null) {
 			throw new InvalidOperationException('bayesian_classifier_not_trained', $this->classifier->getName() ?? '');
 		}
-		$tokens = $this->tokens($document);
+		$tokens = $this->classifier->tokenize($document);
 		$vocabulary->prefetch($tokens);
 		$counts = [];
 		foreach ($tokens as $token) {

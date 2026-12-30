@@ -13,6 +13,7 @@ namespace Belisoful\Bayesian\Storage;
 use Belisoful\Bayesian\Exception\ConfigurationException;
 use Belisoful\Bayesian\Exception\InvalidOperationException;
 use Belisoful\Bayesian\Exception\InvalidValueException;
+use Belisoful\Bayesian\Exception\StorageException;
 use Belisoful\Bayesian\Payload;
 use Belisoful\Bayesian\TokenHistogram;
 use Redis;
@@ -75,14 +76,16 @@ class RedisStorage implements HistogramStorageInterface
 	/** @var string The sequence the per-token sub-keys start with; reserved in model names. */
 	private const RESERVED = ':__';
 
-	/** @var int How many tokens one training script call carries. */
-	private const TOKEN_CHUNK = 1000;
+	/** How many times a write is attempted while other processes change the model's metadata. */
+	private const MAX_WRITE_ATTEMPTS = 100;
 
 	/**
 	 * @var string Lua shared by the scripts that touch histograms: `cells(key, families)`
 	 * returns the histogram fields the token stored at `key` counts towards, mirroring
-	 * {@see TokenHistogram::contributions()}, and `bump(hist, field, by)` moves one
-	 * field, dropping it when it reaches zero.
+	 * {@see TokenHistogram::contributions()}; `bump(hist, field, by)` moves one field, dropping it
+	 * when it reaches zero; `recount(set, hist, prefix, families)` counts the families from
+	 * every token hash of the model, which is proportional to the vocabulary, so it runs only
+	 * to migrate a model stored before histograms existed, or to repair one.
 	 */
 	private const HISTOGRAM_LUA = <<<'LUA'
 		local function cells(key, families)
@@ -135,100 +138,190 @@ class RedisStorage implements HistogramStorageInterface
 				redis.call('HDEL', hist, field)
 			end
 		end
+		local function recount(set, hist, prefix, families)
+			for _, field in ipairs(redis.call('HKEYS', hist)) do
+				if string.find(families, string.sub(field, 1, 1), 1, true) then
+					redis.call('HDEL', hist, field)
+				end
+			end
+			local totals = {}
+			for _, token in ipairs(redis.call('SMEMBERS', set)) do
+				for _, field in ipairs(cells(prefix .. token, families)) do
+					totals[field] = (totals[field] or 0) + 1
+				end
+			end
+			for field, n in pairs(totals) do
+				redis.call('HSET', hist, field, n)
+			end
+		end
 
 		LUA;
 
 	/**
-	 * @var string Applies one document's token deltas.  KEYS[1] is the token set, KEYS[2] the
-	 * histogram hash and KEYS[3..] the token hashes; ARGV[1] is the category, ARGV[2] the
-	 * histogram families to move (empty for none), then (token, count, docCount) per hash.
-	 * Every counter is clamped at zero after its increment, and a token that no category's
-	 * documents contain any more after a negative document delta is deleted and leaves the
-	 * token set.  Each token's histogram cells are taken away before its counts move and given
-	 * back afterwards, in the same script, so the histograms are never out of step with the
-	 * counts.  Returns how many tokens were new.
+	 * @var string Lua shared by the scripts that write metadata: `unchanged(key, digest)` says
+	 * whether the metadata is still the one the caller read, given by its SHA-1 or empty for
+	 * none.  A script that finds it changed does nothing and returns 0, and the caller starts
+	 * again from the new metadata.
 	 */
-	private const TOKEN_DELTA_SCRIPT = self::HISTOGRAM_LUA . <<<'LUA'
-		local set = KEYS[1]
-		local hist = KEYS[2]
-		local cat = ARGV[1]
-		local families = ARGV[2]
-		local added = 0
-		for i = 1, #KEYS - 2 do
-			local key = KEYS[i + 2]
-			local base = 2 + (i - 1) * 3
+	private const UNCHANGED_LUA = <<<'LUA'
+		local function unchanged(key, digest)
+			local raw = redis.call('GET', key)
+			if not raw then
+				return digest == ''
+			end
+			return redis.sha1hex(raw) == digest
+		end
+
+		LUA;
+
+	/**
+	 * @var string Applies one document's deltas to each of its categories, all in one step.
+	 * KEYS are the token set, the histogram hash, the document-count and token-total hashes, the
+	 * metadata and the index.  ARGV is the model name, the token-key prefix, the digest of the
+	 * metadata read, the metadata to write (empty for none), the histogram families to move and
+	 * those to recount instead, the document and token deltas, `1` to list the model in the
+	 * index, and the number of categories; then for each category its name and whether the
+	 * caller found it with documents; then (token, count, docCount) for each token.
+	 *
+	 * No count goes below zero and a category's total goes down by what its tokens really lose.
+	 * A field left with nothing is removed, and a token that no category's documents contain any
+	 * more after a negative document delta is deleted and leaves the token set.  Each token's
+	 * histogram cells are taken away before its counts move and given back afterwards, so the
+	 * histograms are never out of step with the counts.
+	 */
+	private const APPLY_SCRIPT = self::HISTOGRAM_LUA . self::UNCHANGED_LUA . <<<'LUA'
+		local set, hist, docs, totals, meta, index = KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6]
+		local prefix, families = ARGV[2], ARGV[5]
+		local documentDelta, tokenDelta = tonumber(ARGV[7]), tonumber(ARGV[8])
+		local categories = tonumber(ARGV[10])
+		if not unchanged(meta, ARGV[3]) then
+			return 0
+		end
+		for c = 1, categories do
+			local had = tonumber(redis.call('HGET', docs, ARGV[9 + c * 2]) or '0') > 0 and '1' or '0'
+			if had ~= ARGV[10 + c * 2] then
+				return 0
+			end
+		end
+		local lost = {}
+		for c = 1, categories do
+			lost[ARGV[9 + c * 2]] = 0
+		end
+		-- Moves a field by a delta, not below zero; returns what it held and what it holds.
+		local function move(key, field, delta)
+			local current = tonumber(redis.call('HGET', key, field) or '0')
+			if current + delta < 0 then
+				delta = -current
+			end
+			if delta ~= 0 then
+				redis.call('HINCRBY', key, field, string.format('%d', delta))
+			end
+			return current, current + delta
+		end
+		for i = 11 + categories * 2, #ARGV, 3 do
+			local token, count, documents = ARGV[i], tonumber(ARGV[i + 1]), tonumber(ARGV[i + 2])
+			local key = prefix .. token
 			for _, field in ipairs(cells(key, families)) do
 				bump(hist, field, -1)
 			end
-			if redis.call('SADD', set, ARGV[base + 1]) == 1 then
-				added = added + 1
+			if documents > 0 or (documents == 0 and count >= 0) then
+				redis.call('SADD', set, token)
 			end
-			if redis.call('HINCRBY', key, 'c' .. cat, tonumber(ARGV[base + 2])) < 0 then
-				redis.call('HSET', key, 'c' .. cat, 0)
+			for c = 1, categories do
+				local cat = ARGV[9 + c * 2]
+				local before, after = move(key, 'c' .. cat, count)
+				if after < before then
+					lost[cat] = lost[cat] + before - after
+				end
+				local _, contained = move(key, 'd' .. cat, documents)
+				if after == 0 and contained == 0 then
+					redis.call('HDEL', key, 'c' .. cat, 'd' .. cat)
+				end
 			end
-			local docs = tonumber(ARGV[base + 3])
-			if redis.call('HINCRBY', key, 'd' .. cat, docs) < 0 then
-				redis.call('HSET', key, 'd' .. cat, 0)
-			end
-			if docs < 0 then
+			if documents < 0 then
 				local alive = false
+				local rest = {}
 				local fields = redis.call('HGETALL', key)
 				for j = 1, #fields, 2 do
-					if string.sub(fields[j], 1, 1) == 'd' and tonumber(fields[j + 1]) > 0 then
+					local n = tonumber(fields[j + 1])
+					if string.sub(fields[j], 1, 1) == 'c' then
+						rest[string.sub(fields[j], 2)] = n
+					elseif n > 0 then
 						alive = true
-						break
 					end
 				end
 				if not alive then
+					for cat, n in pairs(rest) do
+						move(totals, cat, -n)
+					end
 					redis.call('DEL', key)
-					redis.call('SREM', set, ARGV[base + 1])
+					redis.call('SREM', set, token)
 				end
 			end
 			for _, field in ipairs(cells(key, families)) do
 				bump(hist, field, 1)
 			end
 		end
-		return added
+		for c = 1, categories do
+			local cat = ARGV[9 + c * 2]
+			local _, documents = move(docs, cat, documentDelta)
+			local change = tokenDelta
+			if change < 0 and change < -lost[cat] then
+				change = -lost[cat]
+			end
+			local _, tokens = move(totals, cat, change)
+			if documents == 0 and tokens == 0 then
+				redis.call('HDEL', docs, cat)
+				redis.call('HDEL', totals, cat)
+			end
+		end
+		if ARGV[6] ~= '' then
+			recount(set, hist, prefix, ARGV[6])
+		end
+		if ARGV[9] == '1' then
+			redis.call('SADD', index, ARGV[1])
+		end
+		if ARGV[4] ~= '' then
+			redis.call('SET', meta, ARGV[4])
+		end
+		return 1
 		LUA;
 
 	/**
-	 * @var string Recounts histogram families from every token hash of a model, atomically.
-	 * KEYS[1] is the token set and KEYS[2] the histogram hash; ARGV[1] is the families and
-	 * ARGV[2] the token-key prefix.  Proportional to the vocabulary, so it runs only to migrate
-	 * a model stored before histograms existed, or to repair one.  Returns the cells written.
+	 * @var string Replaces a model's metadata, recounting histogram families first when any are
+	 * named.  KEYS are the metadata, the token set and the histogram hash; ARGV is the digest of
+	 * the metadata read, the new metadata, the families, and the token-key prefix.
 	 */
-	private const HISTOGRAM_REBUILD_SCRIPT = self::HISTOGRAM_LUA . <<<'LUA'
-		local families = ARGV[1]
-		for _, field in ipairs(redis.call('HKEYS', KEYS[2])) do
-			if string.find(families, string.sub(field, 1, 1), 1, true) then
-				redis.call('HDEL', KEYS[2], field)
-			end
+	private const META_SCRIPT = self::HISTOGRAM_LUA . self::UNCHANGED_LUA . <<<'LUA'
+		if not unchanged(KEYS[1], ARGV[1]) then
+			return 0
 		end
-		local totals = {}
-		for _, token in ipairs(redis.call('SMEMBERS', KEYS[1])) do
-			for _, field in ipairs(cells(ARGV[2] .. token, families)) do
-				totals[field] = (totals[field] or 0) + 1
-			end
+		if ARGV[3] ~= '' then
+			recount(KEYS[2], KEYS[3], ARGV[4], ARGV[3])
 		end
-		local written = 0
-		for field, n in pairs(totals) do
-			redis.call('HSET', KEYS[2], field, n)
-			written = written + 1
-		end
-		return written
+		redis.call('SET', KEYS[1], ARGV[2])
+		return 1
 		LUA;
 
 	/**
-	 * @var string Applies one document's category deltas.  KEYS[1] is the document-count hash
-	 * and KEYS[2] the token-total hash; ARGV[1] is the category, ARGV[2] and ARGV[3] the
-	 * deltas.  Both counters are clamped at zero.
+	 * @var string Brings a layout-1 model to the current layout: the hash of category scalars
+	 * packed as `documents:tokens` is split into the two integer hashes and the metadata is
+	 * stamped.  KEYS are the metadata, the packed hash, and the document-count and token-total
+	 * hashes; ARGV is the digest of the metadata read and the new metadata, empty for none.
 	 */
-	private const CATEGORY_DELTA_SCRIPT = <<<'LUA'
-		if redis.call('HINCRBY', KEYS[1], ARGV[1], tonumber(ARGV[2])) < 0 then
-			redis.call('HSET', KEYS[1], ARGV[1], 0)
+	private const UPGRADE_SCRIPT = self::UNCHANGED_LUA . <<<'LUA'
+		if not unchanged(KEYS[1], ARGV[1]) then
+			return 0
 		end
-		if redis.call('HINCRBY', KEYS[2], ARGV[1], tonumber(ARGV[3])) < 0 then
-			redis.call('HSET', KEYS[2], ARGV[1], 0)
+		local packed = redis.call('HGETALL', KEYS[2])
+		for i = 1, #packed, 2 do
+			local documents, tokens = string.match(packed[i + 1], '^(%d+):?(%d*)')
+			redis.call('HSET', KEYS[3], packed[i], documents or '0')
+			redis.call('HSET', KEYS[4], packed[i], (tokens or '') ~= '' and tokens or '0')
+		end
+		redis.call('DEL', KEYS[2])
+		if ARGV[2] ~= '' then
+			redis.call('SET', KEYS[1], ARGV[2])
 		end
 		return 1
 		LUA;
@@ -290,6 +383,24 @@ class RedisStorage implements HistogramStorageInterface
 	}
 
 	/**
+	 * Leaves the password out of what `var_dump()`, `print_r()` and error pages show.
+	 * @return array<string, mixed> The state to show.
+	 */
+	public function __debugInfo(): array
+	{
+		return [
+			'mode' => $this->mode,
+			'host' => $this->host,
+			'port' => $this->port,
+			'database' => $this->database,
+			'password' => $this->password === null ? null : '(set)',
+			'keyPrefix' => $this->keyPrefix,
+			'indexKey' => $this->indexKey,
+			'connected' => $this->redis !== null,
+		];
+	}
+
+	/**
 	 * Returns the active Redis connection, opening it lazily from the configured host/port.
 	 * @throws ConfigurationException When the connection cannot be established.
 	 * @return Redis The connection.
@@ -297,6 +408,9 @@ class RedisStorage implements HistogramStorageInterface
 	private function redis(): Redis
 	{
 		if ($this->redis !== null) {
+			if ($this->redis->getMode() !== Redis::ATOMIC) {
+				throw new InvalidOperationException('bayesian_storage_redis_client_unsupported', 'it is inside a transaction or pipeline of the application');
+			}
 			return $this->redis;
 		}
 		$redis = new Redis();
@@ -326,11 +440,76 @@ class RedisStorage implements HistogramStorageInterface
 	}
 
 	/**
+	 * Runs commands and turns every way Redis refuses one into a {@see StorageException}: an
+	 * exception of the client, or an error it only remembers while the command returns false,
+	 * which reads like a key that does not exist.
+	 * @template T
+	 * @param callable(Redis): T $commands The commands.
+	 * @param ?string $key The key being written, or null for a read.
+	 * @throws StorageException When Redis refuses, or the connection is lost.
+	 * @return T What the commands returned.
+	 */
+	private function call(callable $commands, ?string $key = null): mixed
+	{
+		$redis = $this->redis();
+		try {
+			$redis->clearLastError();
+			$result = $commands($redis);
+			$error = $redis->getLastError();
+			$previous = null;
+		} catch (\RedisException $e) {
+			$result = null;
+			$error = $e->getMessage();
+			$previous = $e;
+		} finally {
+			$this->leaveTransaction($redis);
+		}
+		if ($error === null) {
+			return $result;
+		}
+		$arguments = $previous === null ? [] : [$previous];
+		throw $key === null
+			? new StorageException('bayesian_storage_redis_read_failed', $error, ...$arguments)
+			: new StorageException('bayesian_storage_redis_write_failed', $key, $error, ...$arguments);
+	}
+
+	/**
+	 * Brings a client whose transaction or pipeline did not run to its end back to normal; the
+	 * application may go on using it, and every later command would only be queued.
+	 * @param Redis $redis The client.
+	 */
+	private function leaveTransaction(Redis $redis): void
+	{
+		try {
+			if ($redis->getMode() !== Redis::ATOMIC) {
+				$redis->discard();
+			}
+		} catch (\RedisException) {
+			// The connection is gone, and what was queued with it.
+		}
+	}
+
+	/**
+	 * Runs the queued commands of a transaction or pipeline and checks each of their results.
+	 * @param Redis $queue The client, as `multi()` returned it.
+	 * @throws \RedisException When one failed.
+	 * @return array<int, mixed> The results.
+	 */
+	private static function execute(Redis $queue): array
+	{
+		$results = $queue->exec();
+		if (!is_array($results) || in_array(false, $results, true)) {
+			throw new \RedisException($queue->getLastError() ?? 'a command of the transaction failed');
+		}
+		return array_values($results);
+	}
+
+	/**
 	 * Returns the Redis key backing a model: {@see getKeyPrefix KeyPrefix} followed by the
 	 * name.  A path separator is harmless here, so a name is rejected only when it is empty,
-	 * contains a null byte (which would truncate the key), or contains `:__`, the sequence the
-	 * per-token sub-keys start with — a model named `m:__t:x` would share a key with token `x`
-	 * of model `m`.
+	 * contains a null byte, contains `:__`, the sequence the per-token sub-keys start with — a
+	 * model named `m:__t:x` would share a key with token `x` of model `m` — or names the key of
+	 * the index, which the model would overwrite.
 	 * @param string $name The model name.
 	 * @throws InvalidValueException When the name is invalid.
 	 * @return string The storage key.
@@ -340,7 +519,11 @@ class RedisStorage implements HistogramStorageInterface
 		if ($name === '' || strpbrk($name, "\0") !== false || str_contains($name, self::RESERVED)) {
 			throw new InvalidValueException('bayesian_storage_name_invalid', $name);
 		}
-		return $this->keyPrefix . $name;
+		$key = $this->keyPrefix . $name;
+		if ($key === $this->indexKey || str_starts_with($this->indexKey, $key . self::RESERVED)) {
+			throw new InvalidValueException('bayesian_storage_name_invalid', $name);
+		}
+		return $key;
 	}
 
 	/**
@@ -466,32 +649,76 @@ class RedisStorage implements HistogramStorageInterface
 	}
 
 	/**
-	 * Unpacks a layout-1 category value, `<documentCount>:<totalTokens>`.
-	 * @param string $value The packed value.
-	 * @return array{documentCount:int, totalTokens:int} The scalars.
+	 * Reads a model's metadata string.
+	 * @param string $name The model name.
+	 * @throws StorageException When Redis refuses the read.
+	 * @return ?string The JSON, or null when absent.
 	 */
-	private static function unpackCategoryScalars(string $value): array
+	private function readRaw(string $name): ?string
 	{
-		$parts = explode(':', $value, 2);
-		return [
-			'documentCount' => (int) $parts[0],
-			'totalTokens' => (int) ($parts[1] ?? 0),
-		];
+		$key = $this->key($name);
+		$raw = $this->call(static fn (Redis $redis) => $redis->get($key));
+		return is_string($raw) ? $raw : null;
+	}
+
+	/**
+	 * Decodes a model's metadata string.
+	 * @param ?string $raw The JSON, or null.
+	 * @return ?array<string, mixed> The metadata, or null when absent or not JSON.
+	 */
+	private static function decode(?string $raw): ?array
+	{
+		$decoded = $raw === null ? null : json_decode($raw, true);
+		return is_array($decoded) ? Payload::map($decoded) : null;
 	}
 
 	/**
 	 * Reads and decodes a model's metadata string.
 	 * @param string $name The model name.
+	 * @throws StorageException When Redis refuses the read.
 	 * @return ?array<string, mixed> The metadata, or null when absent or not JSON.
 	 */
 	private function readMeta(string $name): ?array
 	{
-		$raw = $this->redis()->get($this->key($name));
-		if (!is_string($raw)) {
-			return null;
+		return self::decode($this->readRaw($name));
+	}
+
+	/**
+	 * Reads a hash.
+	 * @param string $key The key.
+	 * @throws StorageException When Redis refuses the read.
+	 * @return array<string, mixed> The fields; empty when the key does not exist.
+	 */
+	private function readHash(string $key): array
+	{
+		return Payload::map($this->call(static fn (Redis $redis) => $redis->hGetAll($key)));
+	}
+
+	/**
+	 * Runs a script that starts from the metadata read before it, again for as long as another
+	 * process changes that in between.
+	 * @param string $name The model name.
+	 * @param callable(?string, string): ?array{0:string, 1:string[], 2:int} $prepare Given the
+	 * metadata string and its digest, makes the script, its keys and arguments, and the number
+	 * of keys; null when there is nothing to do.
+	 * @throws StorageException When Redis refuses, or the metadata never holds still.
+	 * @return bool Whether the script ran.
+	 */
+	private function evaluateUnchanged(string $name, callable $prepare): bool
+	{
+		$key = $this->key($name);
+		for ($attempt = 1; $attempt <= self::MAX_WRITE_ATTEMPTS; $attempt++) {
+			$raw = $this->readRaw($name);
+			$call = $prepare($raw, $raw === null ? '' : sha1($raw));
+			if ($call === null) {
+				return false;
+			}
+			if ($this->call(static fn (Redis $redis) => $redis->eval(...$call), $key) === 1) {
+				return true;
+			}
+			usleep(random_int(100, 1000));
 		}
-		$decoded = json_decode($raw, true);
-		return is_array($decoded) ? Payload::map($decoded) : null;
+		throw new StorageException('bayesian_storage_redis_write_failed', $key, 'other processes kept changing the model');
 	}
 
 	/**
@@ -500,8 +727,7 @@ class RedisStorage implements HistogramStorageInterface
 	 * @param array<string, mixed> $payload The payload.
 	 * @throws ConfigurationException When the connection cannot be established.
 	 * @throws InvalidValueException When the name is invalid or the payload cannot be JSON-encoded.
-	 * @throws InvalidOperationException When Redis rejects the write.
-	 * @throws \RedisException On a connection failure mid-command.
+	 * @throws StorageException When Redis refuses the command, or the connection is lost.
 	 */
 	public function save(string $name, array $payload): void
 	{
@@ -510,13 +736,8 @@ class RedisStorage implements HistogramStorageInterface
 		if ($encoded === false) {
 			throw new InvalidValueException('bayesian_storage_encode_failed', json_last_error_msg());
 		}
-		$redis = $this->redis();
-		if ($redis->set($key, $encoded) !== true) {
-			throw new InvalidOperationException('bayesian_storage_redis_write_failed', $key);
-		}
-		if ($redis->sAdd($this->indexKey, $name) === false) {
-			throw new InvalidOperationException('bayesian_storage_redis_write_failed', $this->indexKey);
-		}
+		$this->call(static fn (Redis $redis) => $redis->set($key, $encoded), $key);
+		$this->call(fn (Redis $redis) => $redis->sAdd($this->indexKey, $name), $this->indexKey);
 		unset($this->layoutChecked[$name]);
 	}
 
@@ -525,7 +746,7 @@ class RedisStorage implements HistogramStorageInterface
 	 * @param string $name The model name.
 	 * @throws ConfigurationException When the connection cannot be established.
 	 * @throws InvalidValueException When the name is invalid.
-	 * @throws \RedisException On a connection failure mid-command.
+	 * @throws StorageException When Redis refuses the command, or the connection is lost.
 	 * @return ?array<string, mixed> The payload, or null.
 	 */
 	public function load(string $name): ?array
@@ -538,12 +759,13 @@ class RedisStorage implements HistogramStorageInterface
 	 * @param string $name The model name.
 	 * @throws ConfigurationException When the connection cannot be established.
 	 * @throws InvalidValueException When the name is invalid.
-	 * @throws \RedisException On a connection failure mid-command.
+	 * @throws StorageException When Redis refuses the command, or the connection is lost.
 	 * @return bool Whether the model is present.
 	 */
 	public function exists(string $name): bool
 	{
-		return (bool) $this->redis()->exists($this->key($name));
+		$key = $this->key($name);
+		return (bool) $this->call(static fn (Redis $redis) => $redis->exists($key));
 	}
 
 	/**
@@ -555,37 +777,39 @@ class RedisStorage implements HistogramStorageInterface
 	 * @param string $name The model name.
 	 * @throws ConfigurationException When the connection cannot be established.
 	 * @throws InvalidValueException When the name is invalid.
-	 * @throws InvalidOperationException When Redis rejects the delete.
-	 * @throws \RedisException On a connection failure mid-command.
+	 * @throws StorageException When Redis refuses the command, or the connection is lost.
 	 */
 	public function delete(string $name): void
 	{
 		$key = $this->key($name);
-		$redis = $this->redis();
 		if ($this->mode === self::MODE_TOKEN) {
-			$result = $redis->eval(self::DELETE_SCRIPT, [
-				$key,
-				$this->categoryDocumentsKey($name),
-				$this->categoryTokensKey($name),
-				$this->legacyCategoriesKey($name),
-				$this->tokenSetKey($name),
-				$this->indexKey,
-				$this->histogramKey($name),
-				$name,
-				$this->tokenKeyPrefix($name),
-			], 7);
-			if ($result === false) {
-				throw new InvalidOperationException('bayesian_storage_redis_write_failed', $key);
-			}
+			$this->requireTokenMode();
+			$this->call(fn (Redis $redis) => $redis->eval(self::DELETE_SCRIPT, $this->deleteArguments($name), 7), $key);
 			unset($this->layoutChecked[$name]);
 			return;
 		}
-		if ($redis->del($key) === false) {
-			throw new InvalidOperationException('bayesian_storage_redis_write_failed', $key);
-		}
-		if ($redis->sRem($this->indexKey, $name) === false) {
-			throw new InvalidOperationException('bayesian_storage_redis_write_failed', $this->indexKey);
-		}
+		$this->call(static fn (Redis $redis) => $redis->del($key), $key);
+		$this->call(fn (Redis $redis) => $redis->sRem($this->indexKey, $name), $this->indexKey);
+	}
+
+	/**
+	 * Returns the keys and arguments of {@see DELETE_SCRIPT}, seven keys first.
+	 * @param string $name The model name.
+	 * @return string[] The keys and arguments.
+	 */
+	private function deleteArguments(string $name): array
+	{
+		return [
+			$this->key($name),
+			$this->categoryDocumentsKey($name),
+			$this->categoryTokensKey($name),
+			$this->legacyCategoriesKey($name),
+			$this->tokenSetKey($name),
+			$this->indexKey,
+			$this->histogramKey($name),
+			$name,
+			$this->tokenKeyPrefix($name),
+		];
 	}
 
 	/**
@@ -627,16 +851,27 @@ class RedisStorage implements HistogramStorageInterface
 	}
 
 	/**
-	 * Ensures the storage is in per-token mode, returning the live connection.
-	 * @throws InvalidOperationException When the storage is in payload mode.
-	 * @return Redis The connection.
+	 * Ensures the storage is in per-token mode, on a client its scripts can work with: they make
+	 * up keys and read values themselves, so a client that changes either on the way would leave
+	 * the two disagreeing.
+	 * @throws InvalidOperationException When the storage is in payload mode, or the client given
+	 * to {@see setRedis()} has a key prefix, a serializer or compression.
 	 */
-	private function requireTokenMode(): Redis
+	private function requireTokenMode(): void
 	{
 		if ($this->mode !== self::MODE_TOKEN) {
 			throw new InvalidOperationException('bayesian_storage_token_mode_required');
 		}
-		return $this->redis();
+		$redis = $this->redis();
+		foreach ([
+			'OPT_PREFIX' => [Redis::OPT_PREFIX, ''],
+			'OPT_SERIALIZER' => [Redis::OPT_SERIALIZER, Redis::SERIALIZER_NONE],
+			'OPT_COMPRESSION' => [Redis::OPT_COMPRESSION, Redis::COMPRESSION_NONE],
+		] as $option => [$constant, $none]) {
+			if ((string) $redis->getOption($constant) !== (string) $none) {
+				throw new InvalidOperationException('bayesian_storage_redis_client_unsupported', $option . ' is set, which the per-token mode cannot work with');
+			}
+		}
 	}
 
 	/**
@@ -653,10 +888,10 @@ class RedisStorage implements HistogramStorageInterface
 		if (isset($this->layoutChecked[$name])) {
 			return;
 		}
-		$redis = $this->redis();
 		$meta = $this->readMeta($name);
 		if ($meta === null) {
-			if (!$redis->exists($this->legacyCategoriesKey($name))) {
+			$legacyKey = $this->legacyCategoriesKey($name);
+			if (!$this->call(static fn (Redis $redis) => $redis->exists($legacyKey))) {
 				return;
 			}
 			$version = 1;
@@ -667,89 +902,127 @@ class RedisStorage implements HistogramStorageInterface
 			throw new InvalidValueException('bayesian_storage_layout_unsupported', $name, (string) $version, (string) self::TOKEN_LAYOUT_VERSION);
 		}
 		if ($version < self::TOKEN_LAYOUT_VERSION) {
-			$this->upgradeLayout($name, $meta);
+			$this->upgradeLayout($name);
 		}
 		$this->layoutChecked[$name] = true;
 	}
 
 	/**
-	 * Brings a layout-1 model to the current layout in one transaction: the packed category
-	 * hash is split into the two integer hashes and the metadata is stamped.
+	 * Brings a layout-1 model to the current layout, in one script.
 	 * @param string $name The model name.
-	 * @param ?array<string, mixed> $meta The model's metadata, when it has any.
 	 */
-	private function upgradeLayout(string $name, ?array $meta): void
+	private function upgradeLayout(string $name): void
 	{
-		$redis = $this->redis();
-		$legacyKey = $this->legacyCategoriesKey($name);
-		$packed = $redis->hGetAll($legacyKey);
-		$tx = $redis->multi();
-		if (is_array($packed)) {
-			foreach ($packed as $category => $value) {
-				$scalars = self::unpackCategoryScalars((string) $value);
-				$tx->hSet($this->categoryDocumentsKey($name), (string) $category, (string) $scalars['documentCount']);
-				$tx->hSet($this->categoryTokensKey($name), (string) $category, (string) $scalars['totalTokens']);
+		$this->evaluateUnchanged($name, function (?string $raw, string $digest) use ($name): ?array {
+			$meta = self::decode($raw);
+			if ($meta !== null && Payload::int($meta['layoutVersion'] ?? null, 1) >= self::TOKEN_LAYOUT_VERSION) {
+				// Another process has done it.
+				return null;
 			}
-		}
-		$tx->del($legacyKey);
-		if ($meta !== null) {
-			$tx->set($this->key($name), Payload::encodeTokenMeta($meta, self::TOKEN_LAYOUT_VERSION));
-		}
-		$tx->exec();
+			return [self::UPGRADE_SCRIPT, [
+				$this->key($name),
+				$this->legacyCategoriesKey($name),
+				$this->categoryDocumentsKey($name),
+				$this->categoryTokensKey($name),
+				$digest,
+				$meta === null ? '' : Payload::encodeTokenMeta($meta, self::TOKEN_LAYOUT_VERSION),
+			], 4];
+		});
 	}
 
 	/**
 	 * Writes a model in per-token form, replacing whatever was stored under the name.
 	 *
-	 * The whole write is one Redis transaction, so a model is never left half-replaced.  The
-	 * old model's token hashes are read first (outside the transaction, which cannot read) and
-	 * deleted inside it, since the new model may not cover every token the old one did.
+	 * The whole write is one Redis transaction, so a model is never left half-replaced.  It
+	 * begins with the script that deletes a model, which finds the old one's token hashes as
+	 * they are then, along with any a trainer has just added.
 	 * @param string $name The model name.
 	 * @param array<string, mixed> $meta The model-level state.
 	 * @param array<string, array{documentCount:int, totalTokens:int}> $categories The category scalars.
 	 * @param array<string, array<string, array{count:int, docCount:int}>> $tokens The per-token statistics.
-	 * @throws InvalidOperationException When the storage is not in per-token mode, or Redis rejects the write.
+	 * @throws InvalidOperationException When the storage is not in per-token mode.
 	 * @throws InvalidValueException When the metadata cannot be JSON-encoded.
 	 */
 	public function saveTokenModel(string $name, array $meta, array $categories, array $tokens): void
 	{
-		$redis = $this->requireTokenMode();
+		$this->requireTokenMode();
 		$encoded = Payload::encodeTokenMeta($meta, self::TOKEN_LAYOUT_VERSION);
 		$metaKey = $this->key($name);
 		$documentsKey = $this->categoryDocumentsKey($name);
 		$totalsKey = $this->categoryTokensKey($name);
 		$tokenSetKey = $this->tokenSetKey($name);
-		$staleTokens = $redis->sMembers($tokenSetKey);
-
-		$tx = $redis->multi();
 		$histogramKey = $this->histogramKey($name);
-		$tx->del([$metaKey, $documentsKey, $totalsKey, $this->legacyCategoriesKey($name), $tokenSetKey, $histogramKey]);
-		if (is_array($staleTokens)) {
-			foreach ($staleTokens as $token) {
-				$tx->del($this->tokenKey($name, (string) $token));
+		$histogram = TokenHistogram::build($tokens, TokenHistogram::families($meta['histograms'] ?? null));
+		$this->call(function (Redis $redis) use ($name, $encoded, $categories, $tokens, $histogram, $metaKey, $documentsKey, $totalsKey, $tokenSetKey, $histogramKey): void {
+			$tx = $redis->multi();
+			$tx->eval(self::DELETE_SCRIPT, $this->deleteArguments($name), 7);
+			$tx->set($metaKey, $encoded);
+			$tx->sAdd($this->indexKey, $name);
+			foreach ($categories as $category => $stats) {
+				$tx->hSet($documentsKey, (string) $category, (string) max(0, (int) $stats['documentCount']));
+				$tx->hSet($totalsKey, (string) $category, (string) max(0, (int) $stats['totalTokens']));
 			}
-		}
-		$tx->set($metaKey, $encoded);
-		$tx->sAdd($this->indexKey, $name);
-		foreach ($categories as $category => $stats) {
-			$tx->hSet($documentsKey, (string) $category, (string) max(0, (int) $stats['documentCount']));
-			$tx->hSet($totalsKey, (string) $category, (string) max(0, (int) $stats['totalTokens']));
-		}
-		foreach ($tokens as $token => $perCategory) {
-			$token = (string) $token;
-			$tokenKey = $this->tokenKey($name, $token);
-			foreach ($perCategory as $category => $stats) {
-				$category = (string) $category;
-				$tx->hSet($tokenKey, self::tokenField('c', $category), (string) max(0, (int) $stats['count']));
-				$tx->hSet($tokenKey, self::tokenField('d', $category), (string) max(0, (int) $stats['docCount']));
+			foreach ($tokens as $token => $perCategory) {
+				$token = (string) $token;
+				$tokenKey = $this->tokenKey($name, $token);
+				foreach ($perCategory as $category => $stats) {
+					$category = (string) $category;
+					$tx->hSet($tokenKey, self::tokenField('c', $category), (string) max(0, (int) $stats['count']));
+					$tx->hSet($tokenKey, self::tokenField('d', $category), (string) max(0, (int) $stats['docCount']));
+				}
+				$tx->sAdd($tokenSetKey, $token);
 			}
-			$tx->sAdd($tokenSetKey, $token);
-		}
-		foreach (TokenHistogram::build($tokens, TokenHistogram::families($meta['histograms'] ?? null)) as $field => $count) {
-			$tx->hSet($histogramKey, (string) $field, (string) $count);
-		}
-		$tx->exec();
+			foreach ($histogram as $field => $count) {
+				$tx->hSet($histogramKey, (string) $field, (string) $count);
+			}
+			self::execute($tx);
+		}, $metaKey);
 		$this->layoutChecked[$name] = true;
+	}
+
+	/**
+	 * Replaces the settings in a stored model's metadata, leaving its counts and what is kept
+	 * with them alone.
+	 * @param string $name The model name.
+	 * @param array<string, mixed> $meta The model-level state.
+	 * @throws InvalidOperationException When the storage is not in per-token mode.
+	 * @throws InvalidValueException When the metadata cannot be JSON-encoded, or the model's
+	 * layout is newer than this release reads.
+	 * @throws StorageException When Redis refuses the write.
+	 * @return bool Whether the model is stored.
+	 */
+	public function saveTokenMeta(string $name, array $meta): bool
+	{
+		$this->requireTokenMode();
+		$this->ensureLayout($name);
+		return $this->updateMeta($name, static fn (array $stored): array => Payload::mergeTokenSettings($stored, $meta));
+	}
+
+	/**
+	 * Changes a model's metadata as it is now, recounting histogram families in the same step.
+	 * @param string $name The model name.
+	 * @param callable(array<string, mixed>): array<string, mixed> $change Makes the new metadata of the old.
+	 * @param string[] $families The families to recount.
+	 * @throws StorageException When Redis refuses the write.
+	 * @return bool Whether the model is stored; when it is not, nothing is written.
+	 */
+	private function updateMeta(string $name, callable $change, array $families = []): bool
+	{
+		return $this->evaluateUnchanged($name, function (?string $raw, string $digest) use ($name, $change, $families): ?array {
+			$stored = self::decode($raw);
+			if ($stored === null) {
+				return null;
+			}
+			return [self::META_SCRIPT, [
+				$this->key($name),
+				$this->tokenSetKey($name),
+				$this->histogramKey($name),
+				$digest,
+				Payload::encodeTokenMeta($change($stored), self::TOKEN_LAYOUT_VERSION),
+				implode('', $families),
+				$this->tokenKeyPrefix($name),
+			], 3];
+		});
 	}
 
 	/**
@@ -764,21 +1037,19 @@ class RedisStorage implements HistogramStorageInterface
 	 */
 	public function loadTokenMeta(string $name): ?array
 	{
-		$redis = $this->requireTokenMode();
+		$this->requireTokenMode();
 		$this->ensureLayout($name);
 		$meta = $this->readMeta($name);
 		if ($meta === null) {
 			return null;
 		}
 		$total = 0;
-		$documents = $redis->hGetAll($this->categoryDocumentsKey($name));
-		if (is_array($documents)) {
-			foreach ($documents as $count) {
-				$total += Payload::int($count);
-			}
+		foreach ($this->readHash($this->categoryDocumentsKey($name)) as $count) {
+			$total += Payload::count($count, $name, 'document counts');
 		}
+		$tokenSetKey = $this->tokenSetKey($name);
 		$meta['totalDocuments'] = $total;
-		$meta['vocabularySize'] = (int) $redis->sCard($this->tokenSetKey($name));
+		$meta['vocabularySize'] = Payload::int($this->call(static fn (Redis $redis) => $redis->sCard($tokenSetKey)));
 		$meta['layoutVersion'] = self::TOKEN_LAYOUT_VERSION;
 		return $meta;
 	}
@@ -792,26 +1063,17 @@ class RedisStorage implements HistogramStorageInterface
 	 */
 	public function loadTokenCategories(string $name): array
 	{
-		$redis = $this->requireTokenMode();
+		$this->requireTokenMode();
 		$this->ensureLayout($name);
-		$documents = $redis->hGetAll($this->categoryDocumentsKey($name));
-		$totals = $redis->hGetAll($this->categoryTokensKey($name));
 		$out = [];
-		if (is_array($documents)) {
-			foreach ($documents as $category => $count) {
-				$out[(string) $category] = ['documentCount' => (int) $count, 'totalTokens' => 0];
-			}
+		foreach ($this->readHash($this->categoryDocumentsKey($name)) as $category => $count) {
+			$out[(string) $category] = ['documentCount' => Payload::int($count), 'totalTokens' => 0];
 		}
-		if (is_array($totals)) {
-			foreach ($totals as $category => $count) {
-				$category = (string) $category;
-				if (!isset($out[$category])) {
-					$out[$category] = ['documentCount' => 0, 'totalTokens' => 0];
-				}
-				$out[$category]['totalTokens'] = (int) $count;
-			}
+		foreach ($this->readHash($this->categoryTokensKey($name)) as $category => $count) {
+			$out[(string) $category] ??= ['documentCount' => 0, 'totalTokens' => 0];
+			$out[(string) $category]['totalTokens'] = Payload::int($count);
 		}
-		ksort($out);
+		ksort($out, SORT_STRING);
 		return $out;
 	}
 
@@ -827,20 +1089,19 @@ class RedisStorage implements HistogramStorageInterface
 	 */
 	public function loadTokens(string $name, array $tokens): array
 	{
-		$redis = $this->requireTokenMode();
+		$this->requireTokenMode();
 		$unique = array_values(array_unique(array_map('strval', $tokens)));
 		if ($unique === []) {
 			return [];
 		}
-		$pipe = $redis->multi(Redis::PIPELINE);
-		foreach ($unique as $token) {
-			$pipe->hGetAll($this->tokenKey($name, $token));
-		}
-		$results = $pipe->exec();
+		$results = $this->call(function (Redis $redis) use ($name, $unique): array {
+			$pipe = $redis->multi(Redis::PIPELINE);
+			foreach ($unique as $token) {
+				$pipe->hGetAll($this->tokenKey($name, $token));
+			}
+			return self::execute($pipe);
+		});
 		$out = [];
-		if (!is_array($results)) {
-			return [];
-		}
 		foreach ($unique as $i => $token) {
 			$hash = $results[$i] ?? [];
 			if (!is_array($hash) || $hash === []) {
@@ -854,66 +1115,73 @@ class RedisStorage implements HistogramStorageInterface
 	/**
 	 * Applies one training document's deltas without rewriting the model.
 	 *
-	 * The token increments, the category increments and the metadata write run inside one
-	 * `MULTI`, and the increments themselves are Lua scripts using `HINCRBY`, so nothing is
-	 * read, added in PHP and written back: two writers training at once both land, in either
-	 * order.  A negative delta is accepted and clamped at zero, and a token no document contains
-	 * any more leaves the vocabulary, so the model ends as it would have without the document.
+	 * The whole write is one Lua script moving the counts by `HINCRBY`, so nothing is read,
+	 * added in PHP and written back: two writers training at once both land, in either order.  A
+	 * negative delta is accepted and clamped at zero, and a token no document contains any more
+	 * leaves the vocabulary, so the model ends as it would have without the document.
 	 * @param string $name The model name.
-	 * @param string $category The category the document was filed under.
+	 * @param string|string[] $category The category the document was filed under, or several.
 	 * @param array<string, array{count?:int, docCount?:int}> $tokenDeltas The per-token increments.
-	 * @param array<string, mixed> $meta The model-level state to store alongside; `totalDocuments`
-	 * and `vocabularySize` in it are ignored, and an empty array leaves the stored metadata as it is.
-	 * @param array{documentCount?:int, totalTokens?:int} $categoryStats The category's increments.
+	 * @param array<string, mixed> $meta The model-level state of the writer; an empty array
+	 * leaves the stored metadata as it is.
+	 * @param array{documentCount?:int, totalTokens?:int} $categoryStats Each category's increments.
 	 * @throws InvalidOperationException When the storage is not in per-token mode.
 	 * @throws InvalidValueException When the metadata cannot be JSON-encoded, or the model's
 	 * layout is newer than this release reads.
+	 * @throws StorageException When Redis refuses the write.
 	 */
-	public function applyDeltas(string $name, string $category, array $tokenDeltas, array $meta, array $categoryStats): void
+	public function applyDeltas(string $name, string|array $category, array $tokenDeltas, array $meta, array $categoryStats): void
 	{
-		$redis = $this->requireTokenMode();
+		$this->requireTokenMode();
 		$this->ensureLayout($name);
-		$encoded = $meta === [] ? null : Payload::encodeTokenMeta($meta, self::TOKEN_LAYOUT_VERSION);
-		$tokenSetKey = $this->tokenSetKey($name);
-		$histogramKey = $this->histogramKey($name);
-		// The histograms to keep are the ones the metadata names: the metadata being written
-		// when there is one, the stored metadata otherwise.  A family the writer names but the
-		// store does not hold yet is recounted after the write rather than moved; two writers
-		// that both find it missing both recount, which is idempotent.
-		$families = $meta === [] ? null : TokenHistogram::families($meta['histograms'] ?? null);
-		$stored = $families === [] ? [] : TokenHistogram::families(($this->readMeta($name) ?? [])['histograms'] ?? null);
-		$families ??= $stored;
-		$rebuild = array_diff($families, $stored) !== [];
-		$moved = $rebuild ? '' : implode('', $families);
-
-		$tx = $redis->multi();
-		foreach (array_chunk($tokenDeltas, self::TOKEN_CHUNK, true) as $chunk) {
-			$keys = [$tokenSetKey, $histogramKey];
-			$args = [$category, $moved];
-			foreach ($chunk as $token => $delta) {
-				$token = (string) $token;
-				$keys[] = $this->tokenKey($name, $token);
-				$args[] = $token;
-				$args[] = (string) (int) ($delta['count'] ?? 0);
-				$args[] = (string) (int) ($delta['docCount'] ?? 0);
+		$categories = array_values(array_unique(array_map('strval', (array) $category), SORT_STRING));
+		$documentDelta = (int) ($categoryStats['documentCount'] ?? 0);
+		$tokenDelta = (int) ($categoryStats['totalTokens'] ?? 0);
+		$deltas = [];
+		foreach ($tokenDeltas as $token => $delta) {
+			$deltas[] = (string) $token;
+			$deltas[] = (string) (int) ($delta['count'] ?? 0);
+			$deltas[] = (string) (int) ($delta['docCount'] ?? 0);
+		}
+		$documentsKey = $this->categoryDocumentsKey($name);
+		$this->evaluateUnchanged($name, function (?string $raw, string $digest) use ($name, $categories, $documentDelta, $tokenDelta, $deltas, $meta, $documentsKey): array {
+			$stored = self::decode($raw);
+			$counts = $this->call(static fn (Redis $redis) => $redis->hMGet($documentsKey, $categories));
+			$found = [];
+			$trained = [];
+			foreach ($categories as $category) {
+				$hasDocuments = is_array($counts) && Payload::int($counts[$category] ?? null) > 0;
+				array_push($found, $category, $hasDocuments ? '1' : '0');
+				if ($documentDelta > 0) {
+					$trained[$category] = !$hasDocuments;
+				}
 			}
-			$tx->eval(self::TOKEN_DELTA_SCRIPT, array_merge($keys, $args), count($keys));
-		}
-		$tx->eval(self::CATEGORY_DELTA_SCRIPT, [
-			$this->categoryDocumentsKey($name),
-			$this->categoryTokensKey($name),
-			$category,
-			(string) (int) ($categoryStats['documentCount'] ?? 0),
-			(string) (int) ($categoryStats['totalTokens'] ?? 0),
-		], 2);
-		if ($rebuild) {
-			$tx->eval(self::HISTOGRAM_REBUILD_SCRIPT, [$tokenSetKey, $histogramKey, implode('', $families), $this->tokenKeyPrefix($name)], 2);
-		}
-		$tx->sAdd($this->indexKey, $name);
-		if ($encoded !== null) {
-			$tx->set($this->key($name), $encoded);
-		}
-		$tx->exec();
+			// The histograms to keep are the ones the metadata names, the writer's or the
+			// stored.  When the writer names a family the store does not hold yet, all are
+			// recounted after the write rather than moved.
+			$kept = TokenHistogram::families($stored['histograms'] ?? null);
+			$families = TokenHistogram::families(array_merge($kept, TokenHistogram::families($meta['histograms'] ?? null)));
+			$recount = $families !== $kept;
+			$merged = Payload::mergeTokenMeta($stored, $meta, $trained);
+			return [self::APPLY_SCRIPT, array_merge([
+				$this->tokenSetKey($name),
+				$this->histogramKey($name),
+				$documentsKey,
+				$this->categoryTokensKey($name),
+				$this->key($name),
+				$this->indexKey,
+				$name,
+				$this->tokenKeyPrefix($name),
+				$digest,
+				$merged === null ? '' : Payload::encodeTokenMeta($merged, self::TOKEN_LAYOUT_VERSION),
+				$recount ? '' : implode('', $families),
+				$recount ? implode('', $families) : '',
+				(string) $documentDelta,
+				(string) $tokenDelta,
+				$stored !== null || $documentDelta > 0 ? '1' : '0',
+				(string) count($categories),
+			], $found, $deltas), 6];
+		});
 	}
 
 	/**
@@ -926,13 +1194,12 @@ class RedisStorage implements HistogramStorageInterface
 	 */
 	public function loadTokenHistograms(string $name, array $families): array
 	{
-		$redis = $this->requireTokenMode();
+		$this->requireTokenMode();
 		$families = TokenHistogram::families($families);
 		if ($families === []) {
 			return [];
 		}
-		$fields = $redis->hGetAll($this->histogramKey($name));
-		$expanded = TokenHistogram::expand(is_array($fields) ? $fields : []);
+		$expanded = TokenHistogram::expand($this->readHash($this->histogramKey($name)));
 		return array_intersect_key($expanded, array_fill_keys($families, true));
 	}
 
@@ -948,36 +1215,32 @@ class RedisStorage implements HistogramStorageInterface
 	 */
 	public function rebuildTokenHistograms(string $name, array $families): void
 	{
-		$redis = $this->requireTokenMode();
+		$this->requireTokenMode();
 		$this->ensureLayout($name);
 		$meta = $this->readMeta($name);
 		if ($meta === null) {
 			return;
 		}
 		$families = TokenHistogram::families(array_merge($families, TokenHistogram::families($meta['histograms'] ?? null)));
-		$meta['histograms'] = $families;
-		$tx = $redis->multi();
-		$tx->eval(self::HISTOGRAM_REBUILD_SCRIPT, [$this->tokenSetKey($name), $this->histogramKey($name), implode('', $families), $this->tokenKeyPrefix($name)], 2);
-		$tx->set($this->key($name), Payload::encodeTokenMeta($meta, self::TOKEN_LAYOUT_VERSION));
-		$tx->exec();
+		$this->updateMeta($name, static fn (array $stored): array => ['histograms' => $families] + $stored, $families);
 	}
 
 	/**
 	 * Returns the names of all stored models, in sorted order.
 	 * @throws ConfigurationException When the connection cannot be established.
-	 * @throws \RedisException On a connection failure mid-command.
+	 * @throws StorageException When Redis refuses the command, or the connection is lost.
 	 * @return string[] The model names, in sorted order.
 	 */
 	public function list(): array
 	{
-		$members = $this->redis()->sMembers($this->indexKey);
+		$members = $this->call(fn (Redis $redis) => $redis->sMembers($this->indexKey));
 		$names = [];
 		if (is_array($members)) {
 			foreach ($members as $member) {
 				$names[] = (string) $member;
 			}
 		}
-		sort($names);
+		sort($names, SORT_STRING);
 		return $names;
 	}
 
@@ -1051,7 +1314,7 @@ class RedisStorage implements HistogramStorageInterface
 	 * Sets the password.
 	 * @param ?string $value The password.
 	 */
-	public function setPassword(?string $value): void
+	public function setPassword(#[\SensitiveParameter] ?string $value): void
 	{
 		$this->password = $value;
 		$this->redis = null;
@@ -1115,7 +1378,8 @@ class RedisStorage implements HistogramStorageInterface
 	}
 
 	/**
-	 * Sets the Redis connection directly (bypasses host/port-based construction).
+	 * Sets the Redis connection directly (bypasses host/port-based construction).  The per-token
+	 * mode refuses a client with a key prefix, a serializer or compression.
 	 * @param Redis $redis The connection.
 	 */
 	public function setRedis(Redis $redis): void

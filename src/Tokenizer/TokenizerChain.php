@@ -36,6 +36,16 @@ class TokenizerChain implements TokenizerInterface
 	private array $tokenizers = [];
 
 	/**
+	 * Copies the members too, so configuring a copy leaves the original alone.
+	 */
+	public function __clone()
+	{
+		foreach ($this->tokenizers as $index => $tokenizer) {
+			$this->tokenizers[$index] = clone $tokenizer;
+		}
+	}
+
+	/**
 	 * Tokenizes the text with every chain member and concatenates the results.  Each member
 	 * sees the original text, not the previous member's output, so a chain composes
 	 * complementary feature sets (words plus character n-grams, say) rather than piping one
@@ -114,8 +124,8 @@ class TokenizerChain implements TokenizerInterface
 	/**
 	 * {@inheritDoc}
 	 *
-	 * Replaces the chain members with those in the configuration.  Existing members of the
-	 * same class at the same position are re-configured in place; others are constructed.
+	 * Replaces the chain members with those in the configuration, each a new object: a copy of
+	 * the member of the same class at the same position, or a new one.
 	 * @param array<string, mixed> $config The configuration.
 	 * @throws InvalidValueException When a stored member class is not a tokenizer.
 	 */

@@ -76,8 +76,8 @@ class MemoryStorage implements StorageInterface
 	 */
 	public function list(): array
 	{
-		$names = array_keys($this->models);
-		sort($names);
+		$names = array_map('strval', array_keys($this->models));
+		sort($names, SORT_STRING);
 		return $names;
 	}
 }

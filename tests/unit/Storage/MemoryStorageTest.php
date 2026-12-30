@@ -80,4 +80,13 @@ class MemoryStorageTest extends TestCase
 		$storage->save('alpha', []);
 		self::assertSame(['alpha', 'mid', 'zeta'], $storage->list());
 	}
+
+	public function testListHoldsStringsInByteOrder()
+	{
+		$storage = new MemoryStorage();
+		foreach (['a', '9', '10'] as $name) {
+			$storage->save($name, []);
+		}
+		self::assertSame(['10', '9', 'a'], $storage->list());
+	}
 }

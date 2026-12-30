@@ -11,6 +11,7 @@
 namespace Belisoful\Bayesian\Tokenizer;
 
 use Belisoful\Bayesian\Exception\InvalidValueException;
+use Belisoful\Bayesian\Payload;
 
 /**
  * TokenizerTrait trait.
@@ -120,13 +121,13 @@ trait TokenizerTrait
 		}
 		switch ($type->getName()) {
 			case 'int':
-				return is_scalar($value) ? (int) $value : 0;
+				return Payload::int($value);
 			case 'float':
-				return is_scalar($value) ? (float) $value : 0.0;
+				return Payload::float($value);
 			case 'bool':
-				return (bool) $value;
+				return Payload::bool($value);
 			case 'string':
-				return is_scalar($value) ? (string) $value : '';
+				return Payload::string($value);
 			case 'array':
 				return is_array($value) ? $value : ($type->allowsNull() ? null : []);
 			default:
@@ -135,14 +136,14 @@ trait TokenizerTrait
 	}
 
 	/**
-	 * Replaces invalid UTF-8 with U+FFFD ({@see TokenizerFactory::scrubText()}) and
-	 * lowercases the text — the common first step of a case-insensitive tokenizer.
+	 * Replaces invalid UTF-8 ({@see TokenizerFactory::scrubText()}) and lowercases the text —
+	 * the common first step of a case-insensitive tokenizer.
 	 * @param string $text The text.
 	 * @return string The scrubbed, lowercased text.
 	 */
 	protected function normalizeText(string $text): string
 	{
-		return (string) mb_strtolower(TokenizerFactory::scrubText($text));
+		return (string) mb_strtolower(TokenizerFactory::scrubText($text), 'UTF-8');
 	}
 
 	/**
@@ -163,6 +164,11 @@ trait TokenizerTrait
 		}
 		if ($result === 0) {
 			return [];
+		}
+		if ($flags === PREG_PATTERN_ORDER) {
+			// Lists of strings already; copying them would double the memory of a long text.
+			/** @var array<int, array<int, string>> $matches */
+			return $matches;
 		}
 		// preg_match_all() fills $matches with strings (or null for a group that did not
 		// participate); reading it back through a typed copy is what lets the caller rely on that.

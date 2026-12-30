@@ -67,14 +67,20 @@ class LazyVocabulary implements VocabularyInterface
 	 */
 	private array $batch = [];
 
-	/** @var array<string, bool> The tokens the current batch covers, whether or not they exist. */
+	/** @var array<string, bool> The tokens the current batch covers, whether or not they exist, by {@see fetchedKey()}. */
 	private array $fetched = [];
+
+	/** @var ?int The secret of {@see fetchedKey()}. */
+	private ?int $seed = null;
 
 	/** @var int Bumped whenever the model is re-read, for {@see getStateSignature()}. */
 	private int $generation = 0;
 
 	/** @var array<string, mixed> The model metadata as last read from storage. */
 	private array $meta = [];
+
+	/** @var bool Whether a write made through this object has not been read back yet. */
+	private bool $stale = false;
 
 	/**
 	 * @var array<string, array<string, array<string, array<int, int>>>> The histograms read for
@@ -107,12 +113,14 @@ class LazyVocabulary implements VocabularyInterface
 	 * Loads the model's scalars and categories, leaving the per-token statistics in storage.
 	 * @param array<string, mixed> $meta The model metadata.
 	 * @param array<string, array{documentCount:int, totalTokens:int}> $categories The scalars.
+	 * @throws \Belisoful\Bayesian\Exception\InvalidValueException When a number cannot be a count.
 	 */
 	public function initialize(array $meta, array $categories): void
 	{
 		$this->meta = $meta;
-		$this->totalDocuments = Payload::int($meta['totalDocuments'] ?? null);
-		$this->vocabularySize = Payload::int($meta['vocabularySize'] ?? null);
+		$this->stale = false;
+		$this->totalDocuments = Payload::count($meta['totalDocuments'] ?? null, $this->model, 'document total');
+		$this->vocabularySize = Payload::count($meta['vocabularySize'] ?? null, $this->model, 'vocabulary size');
 		$this->categories = [];
 		$this->globalTokenTotal = 0;
 		// Restore the training order the model was saved with; anything the metadata does not
@@ -129,8 +137,8 @@ class LazyVocabulary implements VocabularyInterface
 		}
 		$categories = $ordered;
 		foreach ($categories as $name => $stats) {
-			$documentCount = (int) $stats['documentCount'];
-			$totalTokens = (int) $stats['totalTokens'];
+			$documentCount = Payload::count($stats['documentCount'], $this->model, 'document counts');
+			$totalTokens = Payload::count($stats['totalTokens'], $this->model, 'token totals');
 			if ($documentCount <= 0) {
 				// A category every document has been withdrawn from is not a category, whatever
 				// row the storage keeps for it.
@@ -148,14 +156,37 @@ class LazyVocabulary implements VocabularyInterface
 	/**
 	 * Re-reads the model's scalars and categories from storage, replacing this process's copy.
 	 *
-	 * Called after every training write, because the storage is the only party that knows what
-	 * other writers have done in the meantime; the resident numbers are a snapshot, never the
-	 * truth.  Also useful to a long-lived worker that wants to see training done elsewhere
+	 * Happens by itself before the first read after a training write, because the storage is the
+	 * only party that knows what other writers have done in the meantime; the resident numbers
+	 * are a snapshot, never the truth.  Also useful to a long-lived worker that wants to see training done elsewhere
 	 * without reloading the classifier.
 	 */
 	public function refresh(): void
 	{
 		$this->initialize($this->storage->loadTokenMeta($this->model) ?? [], $this->storage->loadTokenCategories($this->model));
+	}
+
+	/**
+	 * Re-reads the model when this object has written to it since the last read.  The write
+	 * itself does not: the document is stored by then, and a failure to read would look like a
+	 * failure to train, which a caller answers by training the document a second time.
+	 */
+	private function synchronize(): void
+	{
+		if ($this->stale) {
+			$this->refresh();
+		}
+	}
+
+	/**
+	 * Returns whether this vocabulary reads the given model of the given storage.
+	 * @param TokenStorageInterface $storage The storage.
+	 * @param string $model The model name.
+	 * @return bool Whether it does.
+	 */
+	public function getIsStoredIn(TokenStorageInterface $storage, string $model): bool
+	{
+		return $this->storage === $storage && $this->model === $model;
 	}
 
 	/**
@@ -185,6 +216,7 @@ class LazyVocabulary implements VocabularyInterface
 		if (!($storage instanceof HistogramStorageInterface)) {
 			return null;
 		}
+		$this->synchronize();
 		$families = TokenHistogram::families($families);
 		$cacheKey = implode('', $families);
 		if (!isset($this->histograms[$cacheKey])) {
@@ -238,6 +270,7 @@ class LazyVocabulary implements VocabularyInterface
 	 */
 	public function getPrefetchedCount(string $category, string $token, string $field): int
 	{
+		$this->synchronize();
 		return (int) ($this->batch[$token][$category][$field] ?? 0);
 	}
 
@@ -252,11 +285,12 @@ class LazyVocabulary implements VocabularyInterface
 	 */
 	public function prefetch(array $tokens): void
 	{
+		$this->synchronize();
 		$wanted = [];
 		foreach ($tokens as $token) {
-			$token = (string) $token;
-			if (!isset($this->fetched[$token])) {
-				$wanted[$token] = true;
+			$key = $this->fetchedKey((string) $token);
+			if (!isset($this->fetched[$key])) {
+				$wanted[$key] = (string) $token;
 			}
 		}
 		if ($wanted === []) {
@@ -268,18 +302,35 @@ class LazyVocabulary implements VocabularyInterface
 			$this->fetched = [];
 			$wanted = [];
 			foreach ($tokens as $token) {
-				$wanted[(string) $token] = true;
+				$wanted[$this->fetchedKey((string) $token)] = (string) $token;
 			}
 		}
-		$rows = $this->storage->loadTokens($this->model, array_keys($wanted));
+		$rows = $this->storage->loadTokens($this->model, array_values($wanted));
 		foreach ($rows as $token => $categories) {
+			foreach ($categories as $stats) {
+				Payload::count($stats['count'], $this->model, 'token counts');
+				Payload::count($stats['docCount'], $this->model, 'token document counts');
+			}
 			$this->batch[(string) $token] = $categories;
 		}
 		// Record every token asked for, not only those that came back: a token with no row is
 		// out of vocabulary, and remembering that keeps it from being re-queried.
-		foreach ($wanted as $token => $_) {
-			$this->fetched[(string) $token] = true;
+		foreach ($wanted as $key => $_) {
+			$this->fetched[$key] = true;
 		}
+	}
+
+	/**
+	 * Returns the key a token is remembered under in the batch.  It depends on a secret of the
+	 * process, because the tokens come from outside and can be chosen to share PHP's own hash,
+	 * and each document scored would then search through all of them.
+	 * @param string $token The token.
+	 * @return string The key.
+	 */
+	private function fetchedKey(string $token): string
+	{
+		$this->seed ??= random_int(1, PHP_INT_MAX);
+		return 'k' . hash('xxh128', $token, true, ['seed' => $this->seed]);
 	}
 
 	/**
@@ -289,6 +340,7 @@ class LazyVocabulary implements VocabularyInterface
 	 */
 	public function getCategory(string $name): ?Category
 	{
+		$this->synchronize();
 		return $this->categories[$name] ?? null;
 	}
 
@@ -298,6 +350,7 @@ class LazyVocabulary implements VocabularyInterface
 	 */
 	public function getCategories(): array
 	{
+		$this->synchronize();
 		return array_values($this->categories);
 	}
 
@@ -307,6 +360,7 @@ class LazyVocabulary implements VocabularyInterface
 	 */
 	public function getCategoryNames(): array
 	{
+		$this->synchronize();
 		return array_keys($this->categories);
 	}
 
@@ -316,6 +370,7 @@ class LazyVocabulary implements VocabularyInterface
 	 */
 	public function getIsEmpty(): bool
 	{
+		$this->synchronize();
 		return $this->categories === [];
 	}
 
@@ -325,6 +380,7 @@ class LazyVocabulary implements VocabularyInterface
 	 */
 	public function getTotalDocuments(): int
 	{
+		$this->synchronize();
 		return $this->totalDocuments;
 	}
 
@@ -335,6 +391,7 @@ class LazyVocabulary implements VocabularyInterface
 	 */
 	public function getVocabularySize(): int
 	{
+		$this->synchronize();
 		return $this->vocabularySize;
 	}
 
@@ -361,6 +418,7 @@ class LazyVocabulary implements VocabularyInterface
 	 */
 	public function getTokenDocumentFrequency(string $token): int
 	{
+		$this->synchronize();
 		$total = 0;
 		foreach ($this->batch[$token] ?? [] as $stats) {
 			$total += $stats['docCount'];
@@ -375,6 +433,7 @@ class LazyVocabulary implements VocabularyInterface
 	 */
 	public function getTokenGlobalCount(string $token): int
 	{
+		$this->synchronize();
 		$total = 0;
 		foreach ($this->batch[$token] ?? [] as $stats) {
 			$total += $stats['count'];
@@ -388,6 +447,7 @@ class LazyVocabulary implements VocabularyInterface
 	 */
 	public function getGlobalTokenTotal(): int
 	{
+		$this->synchronize();
 		return $this->globalTokenTotal;
 	}
 
@@ -419,6 +479,7 @@ class LazyVocabulary implements VocabularyInterface
 	 */
 	public function getStateSignature(): string
 	{
+		$this->synchronize();
 		return 'lazy:' . $this->model . ':' . $this->generation . ':' . $this->totalDocuments
 			. ':' . $this->vocabularySize . ':' . count($this->categories);
 	}
@@ -436,40 +497,46 @@ class LazyVocabulary implements VocabularyInterface
 	}
 
 	/**
-	 * Records one training document by writing its deltas to storage and re-reading the
-	 * resident scalars from it.
+	 * Records one training document by writing its deltas to storage.
 	 *
 	 * Only the document's own tokens are written, so the cost is proportional to the document
 	 * rather than to the model — the reason a per-token model can be trained incrementally at
 	 * all, where a whole-payload model has to be re-serialized in full.  The storage applies
 	 * the deltas as atomic increments and derives the model's totals itself, so any number of
-	 * processes may train one model at once; afterwards this vocabulary re-reads those totals
-	 * rather than trusting its own arithmetic, since another writer may have moved them too.
-	 * @param string $category The category name.
+	 * processes may train one model at once; the next read through this vocabulary re-reads
+	 * those totals rather than trusting its own arithmetic, since another writer may have moved
+	 * them too.
+	 * @param string|string[] $category The category, or several the document is filed under
+	 * at once.
 	 * @param string[] $tokens The document's tokens, with multiplicity.
-	 * @param array<string, mixed> $meta The model metadata to write alongside the deltas; its
-	 * `totalDocuments` and `vocabularySize` are ignored by the storage.
-	 * @return array<string, mixed> The metadata as stored after the write, with the storage's
-	 * own totals.
+	 * @param array<string, mixed> $meta The model metadata, for a storage that has none yet.
 	 */
-	public function applyDocument(string $category, array $tokens, array $meta): array
+	public function applyDocument(string|array $category, array $tokens, array $meta): void
 	{
-		$counts = [];
+		$this->write($category, $tokens, $meta, 1);
+	}
+
+	/**
+	 * Writes a document's deltas.
+	 * @param string|string[] $category The category or categories.
+	 * @param string[] $tokens The document's tokens, with multiplicity.
+	 * @param array<string, mixed> $meta The model metadata.
+	 * @param int $sign 1 to add the document, -1 to withdraw it.
+	 */
+	private function write(string|array $category, array $tokens, array $meta, int $sign): void
+	{
+		$deltas = [];
 		foreach ($tokens as $token) {
 			$token = (string) $token;
-			$counts[$token] = ($counts[$token] ?? 0) + 1;
+			$deltas[$token] ??= ['count' => 0, 'docCount' => $sign];
+			$deltas[$token]['count'] += $sign;
 		}
-		$deltas = [];
-		foreach ($counts as $token => $count) {
-			$deltas[(string) $token] = ['count' => $count, 'docCount' => 1];
-		}
+		// Before the write: whatever becomes of it, what is resident is out of date.
+		$this->stale = true;
 		$this->storage->applyDeltas($this->model, $category, $deltas, $meta, [
-			'documentCount' => 1,
-			'totalTokens' => array_sum($counts),
+			'documentCount' => $sign,
+			'totalTokens' => $sign * count($tokens),
 		]);
-		$this->refresh();
-		$this->prefetch(array_keys($deltas));
-		return $this->meta;
 	}
 
 	/**
@@ -485,34 +552,17 @@ class LazyVocabulary implements VocabularyInterface
 	}
 
 	/**
-	 * Withdraws one training document by writing its negative deltas to storage and re-reading
-	 * the resident scalars: the inverse of {@see applyDocument()}.  The storage clamps every
-	 * count at zero and drops a token from the vocabulary when no document contains it any
-	 * more, so the model ends as it would have without the document.
-	 * @param string $category The category name.
+	 * Withdraws one training document by writing its negative deltas to storage: the inverse of
+	 * {@see applyDocument()}.  The storage takes away no more than it holds and drops a token
+	 * from the vocabulary when no document contains it any more, so the model ends as it would
+	 * have without the document.
+	 * @param string|string[] $category The category, or several the document was filed under.
 	 * @param string[] $tokens The document's tokens, with multiplicity.
-	 * @param array<string, mixed> $meta The model metadata to write alongside the deltas; its
-	 * `totalDocuments` and `vocabularySize` are ignored by the storage.
-	 * @return array<string, mixed> The metadata as stored after the write.
+	 * @param array<string, mixed> $meta The model metadata.
 	 */
-	public function withdrawDocument(string $category, array $tokens, array $meta): array
+	public function withdrawDocument(string|array $category, array $tokens, array $meta): void
 	{
-		$counts = [];
-		foreach ($tokens as $token) {
-			$token = (string) $token;
-			$counts[$token] = ($counts[$token] ?? 0) + 1;
-		}
-		$deltas = [];
-		foreach ($counts as $token => $count) {
-			$deltas[(string) $token] = ['count' => -$count, 'docCount' => -1];
-		}
-		$this->storage->applyDeltas($this->model, $category, $deltas, $meta, [
-			'documentCount' => -1,
-			'totalTokens' => -array_sum($counts),
-		]);
-		$this->refresh();
-		$this->prefetch(array_keys($deltas));
-		return $this->meta;
+		$this->write($category, $tokens, $meta, -1);
 	}
 
 	/**

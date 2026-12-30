@@ -107,7 +107,7 @@ final class TokenHistogram
 			return null;
 		}
 		$value = substr($key, 1, $colon - 1);
-		if (!ctype_digit($value)) {
+		if (strspn($value, '0123456789') !== strlen($value)) {
 			return null;
 		}
 		return [$key[0], substr($key, $colon + 1), (int) $value];
